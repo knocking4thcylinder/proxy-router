@@ -59,10 +59,48 @@ func tunEscapePrefixes(state *config.State, rules *config.Rules) []netip.Prefix 
 	return escape
 }
 
+// jsonServerPrefixes walks the whole state JSON for any server/pool/vnext IP
+// literal (host:port allowed) -- subscription addresses live under
+// servers[i].pool/members[j]/settings/vnext[k]/address, deeper than the
+// top-level Servers table the rules list above covers.
+func jsonServerPrefixes(state *config.State) []netip.Prefix {
+	var out []netip.Prefix
+	if state == nil {
+		return out
+	}
+	b, err := json.Marshal(state)
+	if err != nil {
+		return out
+	}
+	re := regexp.MustCompile(`\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::[0-9]+)?\b`)
+	seen := map[string]bool{}
+	for _, m := range re.FindAllString(string(b), -1) {
+		host := m
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		a, err := netip.ParseAddr(host)
+		if err != nil {
+			continue
+		}
+		if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() {
+			continue
+		}
+		p := netip.PrefixFrom(a, a.BitLen()).Masked()
+		if seen[p.String()] {
+			continue
+		}
+		seen[p.String()] = true
+		out = append(out, p)
+	}
+	return out
+}
+
 func tunOptions(e *env, rules *config.Rules, name string) tun.Options {
 	t := e.cfg.TUN
 	o := tun.NewOptions(name, t.IPv6, t.KillSwitch, e.cfg.SystemRoute)
 	o.Escape = append(o.Escape, tunEscapePrefixes(e.state, rules)...)
+	o.Escape = append(o.Escape, jsonServerPrefixes(e.state)...)
 	return o
 }
 
