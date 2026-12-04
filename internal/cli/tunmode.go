@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
@@ -61,6 +62,11 @@ func tunOptions(e *env, rules *config.Rules, name string) tun.Options {
 // (the kill switch) or crashes. It's how "proxy-router stop" always gets
 // the network back. Needs root; a TUN run in the foreground keeps its own.
 func clearTUN() {
+	if runtime.GOOS == "darwin" {
+		// macOS stops through launchd too (stop --system, daemon kill);
+		// the kill-switch pf anchor must not survive any of them.
+		_ = tun.ClearKillSwitch()
+	}
 	if os.Geteuid() != 0 {
 		return
 	}

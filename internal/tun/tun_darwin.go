@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -59,14 +61,19 @@ func Up(o Options) error {
 		return err
 	}
 	// Kill switch first, so nothing leaks while the rest is set up.
-	if o.KillSwitch {
+	macOSNoLeak := o.KillSwitch || o.Name != ""
+	// The TUN capture's macOS anchor is what exempts Tailscale's MagicDNS
+	// (100.64/10 + 100.100.100.100) and their own transport from the plain
+	// DNS block; running the TUN without it reinstates the "DNS doesn't
+	// work" canary and leaks egress. Install it on every TUN up, remove it
+	// only when the TUN fully stops (not on service-restart keep).
+	if macOSNoLeak {
 		if err := installKillSwitch(o); err != nil {
 			return err
 		}
 	} else if err := clearKillSwitch(); err != nil {
 		warn("can't remove the kill switch: %v", err)
-	}
-	// Escape routes: more specific than the split routes below, so the
+	} // Escape routes: more specific than the split routes below, so the
 	// proxy server's addresses (and the other escaped destinations) never
 	// loop back into the TUN the service is capturing into. On macOS the
 	// service's own xray outbounds aren't interface-bound (the physical
@@ -433,13 +440,25 @@ func installKillSwitch(o Options) error {
 			return err
 		}
 	}
-	_, err := runTool(pfRules(o), "pfctl", "-a", pfAnchor, "-f", "-")
+	// pf on macOS takes the rules better from a file; piping them on stdin
+	// under launchd gets the pfctl killed and silently leaves the old
+	// anchor content in place. Write a temp file and load that.
+	pfTemp := filepath.Join(os.TempDir(), "proxy-router-pf.rules")
+	if err := os.WriteFile(pfTemp, []byte(pfRules(o)), 0600); err != nil {
+		return err
+	}
+	defer os.Remove(pfTemp)
+	err := run("pfctl", "-a", pfAnchor, "-f", pfTemp)
 	return err
 }
 
 // ClearKillSwitch removes the macOS kill-switch anchor. The launchd/root
 // "stop --system" path ends here: leaving the anchor up is the
 // "service shows stopped but the network is still dead" state.
+func EnsureKillSwitch(o Options) error {
+	return installKillSwitch(o)
+}
+
 func ClearKillSwitch() error {
 	return clearKillSwitch()
 }

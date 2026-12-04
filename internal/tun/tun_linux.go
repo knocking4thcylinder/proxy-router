@@ -190,6 +190,10 @@ func installKillSwitch(o Options) error {
 }
 
 // ClearKillSwitch keeps the linux stop path compiling; the pf anchor is macOS-only.
+func EnsureKillSwitch(o Options) error {
+	return nil
+}
+
 func ClearKillSwitch() error {
 	return clearKillSwitch()
 }

@@ -2,6 +2,7 @@ package tun
 
 import (
 	"fmt"
+	"net"
 	"strings"
 )
 
@@ -90,6 +91,16 @@ func pfRules(o Options) string {
 	// plain DNS stays blocked, so mDNSResponder keeps going through the
 	// TUN (where Xray answers it).
 	b.WriteString("pass out quick proto { tcp, udp } from any to any user root\n")
+	// Tailscale's MagicDNS resolver (100.100.100.100 and the fd7a v6 range)
+	// lives inside the 100.64/10 peer range and answers on 53/853: the
+	// capture bypass routes keep it off the TUN, so its queries must not
+	// hit the plain-DNS block below, or the Tailscale app's "DNS doesn't
+	// work" warning comes back the moment the TUN is up.
+	b.WriteString("pass out quick inet proto { tcp, udp } from any to 100.64.0.0/10 port { 53, 853 }\n")
+	b.WriteString("pass out quick inet6 proto { tcp, udp } from any to fd7a:115c:a1e0::/48 port { 53, 853 }\n")
+	if ri, err := net.InterfaceByName("utun8"); err == nil && ri.Flags&net.FlagUp != 0 {
+		b.WriteString("pass out quick on utun8 all\n")
+	}
 	b.WriteString("block return out quick proto { tcp, udp } from any to any port { 53, 853 }\n")
 	pfSet(&b, "inet", lan4)
 	pfSet(&b, "inet6", lan6)

@@ -484,6 +484,11 @@ func run(ctx context.Context, o runOptions) error {
 		if err := tun.Up(tunOpts); err != nil {
 			return fmt.Errorf("TUN: %w", err)
 		}
+		if runtime.GOOS == "darwin" {
+			if err := tun.EnsureKillSwitch(tunOpts); err != nil {
+				fmt.Fprintln(os.Stderr, "TUN: pf anchor reload:", err)
+			}
+		}
 		if closer, err := serveOutside(o.tunName); err != nil {
 			fmt.Fprintln(os.Stderr, "TUN: ping can't go around the TUN:", err)
 		} else {
