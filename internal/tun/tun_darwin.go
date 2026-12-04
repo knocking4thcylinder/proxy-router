@@ -443,7 +443,7 @@ func readBackup() (dnsBackup, bool) {
 }
 
 func syncDNS() error {
-	return errors.Join(syncPrimaryDNS(), syncSupplementalDNS(), syncServiceResolvers())
+	return errors.Join(syncPrimaryDNS(), syncSupplementalDNS())
 }
 
 // syncPrimaryDNS points the primary service's DNS at DNSServer, following changes
@@ -484,7 +484,7 @@ func restoreDNS() {
 			warn("can't restore DNS settings: %v", err)
 		}
 	}
-	restoreServiceResolvers()
+
 }
 
 func installKillSwitch(o Options) error {
