@@ -60,6 +60,27 @@ func syncSupplementalDNS() error {
 // the "DNS doesn't work" warning. restoreDNS puts the originals back.
 var resolverBackups = map[string][]string{}
 
+// tailscaleResolvers are the MagicDNS service addresses the wipe must not
+// replace: leaving Tailscale's own resolver entry intact is what keeps the
+// Tailscale app's DNS health check quiet while the TUN is up.
+var tailscaleResolvers = []string{"100.100.100.100", "fd7a:115c:a1e0::53"}
+
+func isTailscaleResolver(addrs []string) bool {
+	for _, a := range addrs {
+		found := false
+		for _, t := range tailscaleResolvers {
+			if a == t {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return len(addrs) > 0
+}
+
 func serviceDNSKeys() ([]string, error) {
 	out, err := scutil("list\n")
 	if err != nil {
@@ -101,6 +122,11 @@ func syncServiceResolvers() error {
 		d, _ := parseScutil(out)
 		addrs := cleanAddrs(d["ServerAddresses"])
 		if len(addrs) == 0 || slices.Equal(addrs, []string{DNSServer}) {
+			continue
+		}
+		if isTailscaleResolver(addrs) {
+			// Tailscale's own MagicDNS resolver stays the configured address;
+			// its traffic is kept out of the TUN by the escape routes instead.
 			continue
 		}
 		if _, ok := resolverBackups[key]; !ok {

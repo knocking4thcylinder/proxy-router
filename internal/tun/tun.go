@@ -101,12 +101,19 @@ func NewOptions(name string, ipv6, killSwitch bool, systemRoute []string, escape
 
 // defaultEscape keeps DoH resolvers and direct-rule ranges out of the TUN
 // capture on every platform.
+// tailscale MagicDNS resolvers' addresses must also stay out of the capture:
+// when the TUN is up their queries get funnelled into utun99 where nothing
+// answers them, which is what makes the Tailscale app's "DNS doesn't work"
+// warning appear (its own resolver, 100.100.100.100, goes quiet).
 var defaultEscape = []netip.Prefix{
-	netip.MustParsePrefix("1.1.1.1/32"),
+	netip.MustParsePrefix("100.64.0.0/10"),       // tailscale range & MagicDNS resolver (utun8 path)
+	netip.MustParsePrefix("100.100.100.100/32"),  // tailscale MagicDNS resolver itself
+	netip.MustParsePrefix("fd7a:115c:a1e0::/48"), // tailscale resolver v6 range
+	netip.MustParsePrefix("1.1.1.1/32"),          // DoH resolvers the direct rules allow
 	netip.MustParsePrefix("1.0.0.1/32"),
 	netip.MustParsePrefix("8.8.8.8/32"),
 	netip.MustParsePrefix("8.8.4.4/32"),
-	netip.MustParsePrefix("198.41.192.0/24"),
+	netip.MustParsePrefix("198.41.192.0/24"), // CF edge (direct-rule ranges)
 	netip.MustParsePrefix("198.41.200.0/24"),
 }
 
