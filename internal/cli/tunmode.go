@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"runtime"
@@ -27,7 +28,11 @@ func tunEscapePrefixes(state *config.State, rules *config.Rules) []netip.Prefix 
 	if state != nil {
 		for _, sub := range state.Subscriptions {
 			for _, s := range sub.Servers {
-				if a, err := netip.ParseAddr(s.Address); err == nil {
+				host := s.Address
+				if h, _, err := net.SplitHostPort(host); err == nil {
+					host = h
+				}
+				if a, err := netip.ParseAddr(host); err == nil {
 					add(netip.PrefixFrom(a, a.BitLen()))
 				}
 			}
