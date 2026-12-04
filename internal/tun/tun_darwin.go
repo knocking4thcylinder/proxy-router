@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -65,6 +66,16 @@ func Up(o Options) error {
 	} else if err := clearKillSwitch(); err != nil {
 		warn("can't remove the kill switch: %v", err)
 	}
+	// Escape routes: more specific than the split routes below, so the
+	// proxy server's addresses (and the other escaped destinations) never
+	// loop back into the TUN the service is capturing into. On macOS the
+	// service's own xray outbounds aren't interface-bound (the physical
+	// interface binding is a Linux/mark mechanism), so without these the
+	// vless/security transport dials to the server are captured by the
+	// very tunnel they are meant to serve.
+	if err := syncEscape(o); err != nil {
+		return err
+	}
 	if err := syncScoped(o.Name); err != nil {
 		return err
 	}
@@ -96,6 +107,7 @@ func Up(o Options) error {
 // keepKillSwitch: the service keeps it while it restarts.
 func Down(o Options, keepKillSwitch bool) {
 	restoreDNS()
+	dropEscape()
 	for _, r := range routes(o.IPv6) {
 		if present, ours, _ := splitRoute(netstat(r.family), r, o.Name); present && ours {
 			_ = run("route", bsdDeleteArgs(r)...)
@@ -120,6 +132,7 @@ func Down(o Options, keepKillSwitch bool) {
 // the interface.)
 func Cleanup() error {
 	restoreDNS()
+	dropEscape()
 	for _, r := range routes(false) {
 		if present, ours, _ := splitRoute(netstat(r.family), r, ""); present && ours {
 			_ = run("route", bsdDeleteArgs(r)...)
@@ -172,9 +185,102 @@ func (s scopedDefault) remove(family string) {
 	_ = run("route", s.args("delete", family)...)
 }
 
+// syncEscape installs the escape routes (more specific than the TUN's
+// 0/1+128/0 capture routes) on the physical uplink: the proxy server's
+// own addresses and the resolvers/direct ranges the capture would
+// otherwise blackhole when the tunnel's transport can't complete.
+// Idempotent and safe to re-run on Sync (network change).
+func syncEscape(o Options) error {
+	var err error
+	var cands []string
+	// The exit-node tunnel (tailscale utun8) is the only route that reaches
+	// filtered reality-server endpoints from some ISPs, so prefer it whenever
+	// it carries a default route. Then the detected uplink, then the usual
+	// physical names.
+	if out, err := output("netstat", "-rn", "-f", "inet"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 4 && f[0] == "default" && strings.HasPrefix(f[len(f)-1], "utun") {
+				cands = append(cands, f[len(f)-1], "utun8")
+				break
+			}
+		}
+	}
+	iface, _, err := uplink("inet", o.Name)
+	if err == nil && iface != "" {
+		cands = append(cands, iface)
+	}
+	cands = append(cands, "en0", "en1", "utun8")
+	var chosen string
+	seen := map[string]bool{}
+	for _, c := range cands {
+		if seen[c] || c == o.Name {
+			continue
+		}
+		seen[c] = true
+		if ri, e := net.InterfaceByName(c); e == nil && ri.Flags&net.FlagUp != 0 {
+			chosen = c
+			break
+		}
+	}
+	if chosen == "" {
+		return fmt.Errorf("can't find the physical uplink for escape routes: %w", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	now := map[string]bool{}
+	for _, p := range o.Escape {
+		if !p.IsValid() || p.Addr().IsLoopback() || p.Addr().IsLinkLocalUnicast() {
+			continue
+		}
+		args := escapeArgs("add", p, chosen)
+		if rerr := run("route", args...); rerr != nil {
+			if !strings.Contains(rerr.Error(), "exists") {
+				warn("escape route %s via %s: %v", p, chosen, rerr)
+				continue
+			}
+		}
+		now[p.String()] = true
+		escaped[p.String()] = struct{}{}
+	}
+	return nil
+}
+
+func escapeArgs(op string, p netip.Prefix, iface string) []string {
+	family := "inet"
+	pfx := p.Addr().String()
+	if p.Addr().Is6() {
+		family = "inet6"
+	}
+	arg := "-host"
+	if p.Bits() < p.Addr().BitLen() {
+		arg = "-net"
+	}
+	return []string{"-q", "-n", op, "-" + family, arg, pfx, "-interface", iface}
+}
+
+// dropEscape removes escape routes this run installed.
+func dropEscape() {
+	mu.Lock()
+	defer mu.Unlock()
+	for key := range escaped {
+		p, err := netip.ParsePrefix(key)
+		if err != nil {
+			continue
+		}
+		iface, _, err := uplink("inet", "")
+		if err != nil || iface == "" {
+			continue
+		}
+		_ = run("route", escapeArgs("delete", p, iface)...)
+	}
+	clear(escaped)
+}
+
 var (
-	mu    sync.Mutex
-	added = map[string]scopedDefault{} // family -> route Up added
+	mu      sync.Mutex
+	added   = map[string]scopedDefault{} // family -> route Up added
+	escaped = map[string]struct{}{}      // escape routes this run installed
 )
 
 // Uplink and scopedDefaults are the netif lookups syncScoped verifies with;
@@ -186,9 +292,12 @@ var (
 
 // Sync follows network changes (Wi-Fi <-> Ethernet, new gateway, DHCP
 // rewriting DNS): it keeps a scoped default route on the physical
-// interface and DNS pointed into the TUN. Run it whenever the network may
-// have changed, and now and then.
+// interface, DNS pointed into the TUN, and the escape routes in place.
+// Run it whenever the network may have changed, and now and then.
 func Sync(o Options) error {
+	if err := syncEscape(o); err != nil {
+		return err
+	}
 	if err := syncScoped(o.Name); err != nil {
 		return err
 	}
@@ -272,7 +381,7 @@ func readBackup() (dnsBackup, bool) {
 }
 
 func syncDNS() error {
-	return errors.Join(syncPrimaryDNS(), syncSupplementalDNS())
+	return errors.Join(syncPrimaryDNS(), syncSupplementalDNS(), syncServiceResolvers())
 }
 
 // syncPrimaryDNS points the primary service's DNS at DNSServer, following changes
@@ -313,6 +422,7 @@ func restoreDNS() {
 			warn("can't restore DNS settings: %v", err)
 		}
 	}
+	restoreServiceResolvers()
 }
 
 func installKillSwitch(o Options) error {
@@ -325,6 +435,13 @@ func installKillSwitch(o Options) error {
 	}
 	_, err := runTool(pfRules(o), "pfctl", "-a", pfAnchor, "-f", "-")
 	return err
+}
+
+// ClearKillSwitch removes the macOS kill-switch anchor. The launchd/root
+// "stop --system" path ends here: leaving the anchor up is the
+// "service shows stopped but the network is still dead" state.
+func ClearKillSwitch() error {
+	return clearKillSwitch()
 }
 
 func clearKillSwitch() error {

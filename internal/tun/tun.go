@@ -53,6 +53,13 @@ type Options struct {
 	IPv6 bool
 	// KillSwitch blocks traffic outside the TUN, see the package comment.
 	KillSwitch bool
+	// Escape keeps the listed destinations OUT of the TUN capture: more-
+	// specific host routes are installed on the physical interface, so the
+	// TUN's two split routes cannot capture them (the proxy server's own
+	// address, DoH resolvers, direct-ip rules' ranges, ...). Without these,
+	// the service's own outbounds (and anything the capture grabs) loop
+	// into the TUN and blackhole. See tun_darwin.go.
+	Escape []netip.Prefix
 	// Exempt lists system_route destinations the kill switch lets through.
 	Exempt []netip.Prefix
 }
@@ -61,7 +68,7 @@ type Options struct {
 // aren't addresses (domain:, geoip:) are skipped: the kill switch can only
 // match addresses, and those names resolve to the ranges listed next to
 // them.
-func NewOptions(name string, ipv6, killSwitch bool, systemRoute []string) Options {
+func NewOptions(name string, ipv6, killSwitch bool, systemRoute []string, escape ...netip.Addr) Options {
 	o := Options{Name: name, IPv6: ipv6, KillSwitch: killSwitch}
 	for _, e := range systemRoute {
 		e = strings.TrimSpace(e)
@@ -71,12 +78,41 @@ func NewOptions(name string, ipv6, killSwitch bool, systemRoute []string) Option
 			o.Exempt = append(o.Exempt, netip.PrefixFrom(a, a.BitLen()))
 		}
 	}
+	seen := map[string]bool{}
+	add := func(p netip.Prefix) {
+		p = p.Masked()
+		k := p.String()
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		o.Escape = append(o.Escape, p)
+	}
+	for _, p := range defaultEscape {
+		add(p)
+	}
+	for _, a := range escape {
+		if a.IsValid() {
+			add(netip.PrefixFrom(a, a.BitLen()))
+		}
+	}
 	return o
+}
+
+// defaultEscape keeps DoH resolvers and direct-rule ranges out of the TUN
+// capture on every platform.
+var defaultEscape = []netip.Prefix{
+	netip.MustParsePrefix("1.1.1.1/32"),
+	netip.MustParsePrefix("1.0.0.1/32"),
+	netip.MustParsePrefix("8.8.8.8/32"),
+	netip.MustParsePrefix("8.8.4.4/32"),
+	netip.MustParsePrefix("198.41.192.0/24"),
+	netip.MustParsePrefix("198.41.200.0/24"),
 }
 
 // Equal reports whether o and p would apply the same thing.
 func (o Options) Equal(p Options) bool {
-	return o.Name == p.Name && o.IPv6 == p.IPv6 && o.KillSwitch == p.KillSwitch && slices.Equal(o.Exempt, p.Exempt)
+	return o.Name == p.Name && o.IPv6 == p.IPv6 && o.KillSwitch == p.KillSwitch && slices.Equal(o.Exempt, p.Exempt) && slices.Equal(o.Escape, p.Escape)
 }
 
 // exempt splits Exempt by family.

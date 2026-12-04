@@ -20,6 +20,7 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/secpath"
 	"github.com/knocking4thcylinder/proxy-router/internal/service"
+	"github.com/knocking4thcylinder/proxy-router/internal/tun"
 )
 
 type startOptions struct {
@@ -582,6 +583,11 @@ func stopService(remove, systemOnly bool) error {
 		if err != nil {
 			return err
 		}
+		if runtime.GOOS == "darwin" && t.Scope == service.System {
+			// stop --system leaves the pf kill-switch anchor up on macOS;
+			// the plain stop form removes it. Make both forms clean.
+			_ = tun.ClearKillSwitch()
+		}
 		if remove {
 			fmt.Printf("removed the %s-mode %s\n", modeName(t), t)
 		} else {
@@ -600,6 +606,12 @@ func stopService(remove, systemOnly bool) error {
 		}
 	}
 	clearTUN()
+	if runtime.GOOS == "darwin" {
+		// sudoers stop --system and the already-stopped branch never
+		// ran the per-target clear: empty the pf anchor so the network
+		// comes back without a password.
+		_ = tun.ClearKillSwitch()
+	}
 	return nil
 }
 

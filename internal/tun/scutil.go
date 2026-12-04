@@ -53,6 +53,97 @@ func syncSupplementalDNS() error {
 	return err
 }
 
+// resolverBackups remembers the ServerAddresses every other service
+// resolver had before Up pointed them at DNSServer while the TUN is up
+// (the Tailscale MagicDNS 100.100.100.100 entry among them). Their
+// queries get captured into the TUN otherwise, where nothing answers -
+// the "DNS doesn't work" warning. restoreDNS puts the originals back.
+var resolverBackups = map[string][]string{}
+
+func serviceDNSKeys() ([]string, error) {
+	out, err := scutil("list\n")
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, line := range strings.Split(out, "\n") {
+		k := strings.TrimSpace(line)
+		if !strings.HasSuffix(k, "/DNS") || k == tunDNSKey || k == dnsBackupKey {
+			continue
+		}
+		if !strings.HasPrefix(k, "State:/Network/Service/") && !strings.HasPrefix(k, "Setup:/Network/Service/") {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	return keys, nil
+}
+
+func isTUNResolver(addrs []string) bool {
+	return slices.Equal(cleanAddrs(addrs), []string{DNSServer})
+}
+
+func setResolverScript(key, id string) string {
+	return fmt.Sprintf("d.init\nd.add Service %s\nd.add ServerAddresses * %s\nset %s\n", id, DNSServer, key)
+}
+
+func syncServiceResolvers() error {
+	keys, err := serviceDNSKeys()
+	if err != nil {
+		return err
+	}
+	var script string
+	for _, key := range keys {
+		out, err := scutil("show " + key + "\n")
+		if err != nil {
+			continue
+		}
+		d, _ := parseScutil(out)
+		addrs := cleanAddrs(d["ServerAddresses"])
+		if len(addrs) == 0 || slices.Equal(addrs, []string{DNSServer}) {
+			continue
+		}
+		if _, ok := resolverBackups[key]; !ok {
+			resolverBackups[key] = addrs
+		}
+		id := "proxy-router"
+		if f := strings.Split(key, "/"); len(f) >= 4 {
+			id = f[len(f)-2]
+		}
+		script += setResolverScript(key, id)
+	}
+	if script == "" {
+		return nil
+	}
+	out, err := scutil(script)
+	if err == nil && strings.TrimSpace(out) != "" {
+		return fmt.Errorf("pointing service resolvers at the TUN: %s", strings.TrimSpace(out))
+	}
+	return err
+}
+
+func restoreServiceResolvers() {
+	if len(resolverBackups) == 0 {
+		return
+	}
+	var script string
+	for key, addrs := range resolverBackups {
+		if len(addrs) == 0 {
+			script += "remove " + key + "\n"
+			continue
+		}
+		id := "proxy-router"
+		if f := strings.Split(key, "/"); len(f) >= 4 {
+			id = f[len(f)-2]
+		}
+		script += fmt.Sprintf("d.init\nd.add Service %s\nd.add ServerAddresses * %s\nset %s\n", id, strings.Join(addrs, " "), key)
+	}
+	clear(resolverBackups)
+	if _, err := scutil(script); err != nil {
+		warn("can't restore service resolvers: %v", err)
+	}
+}
+
 var serviceID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 func setupDNSKey(service string) string {

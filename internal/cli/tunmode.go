@@ -2,15 +2,59 @@ package cli
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
+	"strings"
 
+	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/tun"
 )
 
+// serverEscapePrefixes keeps the proxy server's own addresses (plus the
 // tunOptions is what TUN mode applies for e's config.
-func tunOptions(e *env, name string) tun.Options {
+func tunEscapePrefixes(state *config.State, rules *config.Rules) []netip.Prefix {
+	var escape []netip.Prefix
+	seen := map[string]bool{}
+	add := func(p netip.Prefix) {
+		p = p.Masked()
+		if seen[p.String()] {
+			return
+		}
+		seen[p.String()] = true
+		escape = append(escape, p)
+	}
+	if state != nil {
+		for _, sub := range state.Subscriptions {
+			for _, s := range sub.Servers {
+				if a, err := netip.ParseAddr(s.Address); err == nil {
+					add(netip.PrefixFrom(a, a.BitLen()))
+				}
+			}
+		}
+	}
+	if rules != nil {
+		for _, r := range rules.Rules {
+			for _, raw := range append([]string{}, r.IP...) {
+				raw = strings.TrimSpace(raw)
+				if strings.Contains(raw, ":") {
+					continue
+				}
+				if p, err := netip.ParsePrefix(raw); err == nil {
+					add(p)
+				} else if a, err := netip.ParseAddr(raw); err == nil {
+					add(netip.PrefixFrom(a, a.BitLen()))
+				}
+			}
+		}
+	}
+	return escape
+}
+
+func tunOptions(e *env, rules *config.Rules, name string) tun.Options {
 	t := e.cfg.TUN
-	return tun.NewOptions(name, t.IPv6, t.KillSwitch, e.cfg.SystemRoute)
+	o := tun.NewOptions(name, t.IPv6, t.KillSwitch, e.cfg.SystemRoute)
+	o.Escape = append(o.Escape, tunEscapePrefixes(e.state, rules)...)
+	return o
 }
 
 // clearTUN removes what TUN mode leaves in place when the service stops

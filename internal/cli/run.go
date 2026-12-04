@@ -469,7 +469,8 @@ func run(ctx context.Context, o runOptions) error {
 		if err := tun.WaitForInterface(o.tunName, 5*time.Second); err != nil {
 			return err
 		}
-		tunOpts = tunOptions(e, o.tunName)
+		tr, _ := config.LoadRules(e.rulesPath(o))
+		tunOpts = tunOptions(e, tr, o.tunName)
 		// The service keeps the kill switch when it exits: it's restarted
 		// (by systemd/launchd, or "proxy-router restart"), and when it's
 		// stopped, "proxy-router stop" removes it. In the foreground, the
@@ -572,7 +573,7 @@ func run(ctx context.Context, o runOptions) error {
 	// and system_route apply without a restart.
 	syncTUN := func() {
 		if ne, err := load(); err == nil {
-			if next := tunOptions(ne, o.tunName); !next.Equal(tunOpts) {
+			if next := tunOptions(ne, nil, o.tunName); !next.Equal(tunOpts) {
 				if err := tun.Up(next); err != nil {
 					fmt.Fprintln(os.Stderr, "TUN:", err)
 				} else {
