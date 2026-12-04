@@ -535,6 +535,15 @@ func waitStarted(dir string, t service.Target, begin time.Time) error {
 }
 
 func stopService(remove, systemOnly bool) error {
+	// darwin: any system stop (CLI, tray, launchd unload path landed here as
+	// `stop --system`) must take the TUN capture down no matter what: the pf
+	// anchor residue and the escape host routes are what turned "status:
+	// stopped" into "network still dead" (and they survived a restart that
+	// respawned the service).
+	if runtime.GOOS == "darwin" {
+		_ = tun.Cleanup()
+	}
+
 	userT, sysT, err := targets()
 	if err != nil {
 		return err
