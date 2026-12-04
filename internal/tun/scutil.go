@@ -105,7 +105,10 @@ func isTUNResolver(addrs []string) bool {
 }
 
 func setResolverScript(key, id string) string {
-	return fmt.Sprintf("d.init\nd.add Service %s\nd.add ServerAddresses * %s\nset %s\n", id, DNSServer, key)
+	// get first: keep the rest of the dictionary (search domains, match
+	// domains, search order) intact, so restoring them later doesn't lose
+	// anything orderly teardown couldn't reconstruct.
+	return fmt.Sprintf("d.init\nget %s\nd.add Service %s\nd.add ServerAddresses * %s\nset %s\n", key, id, DNSServer, key)
 }
 
 func syncServiceResolvers() error {
@@ -162,7 +165,7 @@ func restoreServiceResolvers() {
 		if f := strings.Split(key, "/"); len(f) >= 4 {
 			id = f[len(f)-2]
 		}
-		script += fmt.Sprintf("d.init\nd.add Service %s\nd.add ServerAddresses * %s\nset %s\n", id, strings.Join(addrs, " "), key)
+		script += fmt.Sprintf("d.init\nget %s\nd.add Service %s\nd.add ServerAddresses * %s\nset %s\n", key, id, strings.Join(addrs, " "), key)
 	}
 	clear(resolverBackups)
 	if _, err := scutil(script); err != nil {

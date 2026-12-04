@@ -35,6 +35,9 @@ func tunEscapePrefixes(state *config.State, rules *config.Rules) []netip.Prefix 
 	}
 	if rules != nil {
 		for _, r := range rules.Rules {
+			if r.Outbound != "direct" {
+				continue
+			}
 			for _, raw := range append([]string{}, r.IP...) {
 				raw = strings.TrimSpace(raw)
 				if strings.Contains(raw, ":") {

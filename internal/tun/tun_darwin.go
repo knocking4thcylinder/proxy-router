@@ -192,11 +192,20 @@ func (s scopedDefault) remove(family string) {
 	_ = run("route", s.args("delete", family)...)
 }
 
+// escapeRoute is one installed escape route: the interface it was added on
+// and the gateway (empty for point-to-point tunnels, where "-interface"
+// carries the route).
+type escapeRoute struct {
+	iface, gw string
+}
+
 // syncEscape installs the escape routes (more specific than the TUN's
 // 0/1+128/0 capture routes) on the physical uplink: the proxy server's
 // own addresses and the resolvers/direct ranges the capture would
 // otherwise blackhole when the tunnel's transport can't complete.
-// Idempotent and safe to re-run on Sync (network change).
+// Idempotent and safe to re-run on Sync (network change): routes that are
+// no longer wanted (a server left the subscription, a rule's IP changed)
+// are removed, and removal failures are retried next time.
 func syncEscape(o Options) error {
 	var err error
 	var cands []string
@@ -213,12 +222,12 @@ func syncEscape(o Options) error {
 			}
 		}
 	}
-	iface, _, err := uplink("inet", o.Name)
+	iface, gw, err := uplink("inet", o.Name)
 	if err == nil && iface != "" {
 		cands = append(cands, iface)
 	}
 	cands = append(cands, "en0", "en1", "utun8")
-	var chosen string
+	var chosen, chosenGW string
 	seen := map[string]bool{}
 	for _, c := range cands {
 		if seen[c] || c == o.Name {
@@ -227,33 +236,69 @@ func syncEscape(o Options) error {
 		seen[c] = true
 		if ri, e := net.InterfaceByName(c); e == nil && ri.Flags&net.FlagUp != 0 {
 			chosen = c
+			if c == iface {
+				chosenGW = gw
+			}
 			break
 		}
 	}
 	if chosen == "" {
 		return fmt.Errorf("can't find the physical uplink for escape routes: %w", err)
 	}
+	desired := map[string]netip.Prefix{}
+	for _, p := range o.Escape {
+		if p.IsValid() && !p.Addr().IsLoopback() && !p.Addr().IsLinkLocalUnicast() {
+			desired[p.String()] = p
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	now := map[string]bool{}
-	for _, p := range o.Escape {
-		if !p.IsValid() || p.Addr().IsLoopback() || p.Addr().IsLinkLocalUnicast() {
+	// Remove what this run installed but no longer wants (or on a different
+	// interface), so subscription, rule or network changes don't leave
+	// stale routes behind.
+	for key, old := range escaped {
+		p, ok := desired[key]
+		if ok && old.iface == chosen && (ptp(chosen) || old.gw == chosenGW || chosenGW == "") {
 			continue
 		}
-		args := escapeArgs("add", p, chosen)
+		if !ok {
+			p, _ = netip.ParsePrefix(key)
+		}
+		if p.IsValid() {
+			_ = run("route", escapeDel(p, old.iface, old.gw)...)
+		}
+		delete(escaped, key)
+	}
+	for _, p := range desired {
+		if _, there := escaped[p.String()]; there {
+			continue
+		}
+		args := escapeAdd(p, chosen, chosenGW)
 		if rerr := run("route", args...); rerr != nil {
 			if !strings.Contains(rerr.Error(), "exists") {
 				warn("escape route %s via %s: %v", p, chosen, rerr)
 				continue
 			}
 		}
-		now[p.String()] = true
-		escaped[p.String()] = struct{}{}
+		escaped[p.String()] = escapeRoute{iface: chosen, gw: chosenGW}
 	}
 	return nil
 }
 
-func escapeArgs(op string, p netip.Prefix, iface string) []string {
+// escapeAdd builds the route command that installs p on iface. Tunnels
+// (utun) are point-to-point: "-interface iface" carries the route. Ethernet
+// and Wi-Fi are not: an interface-only host route to an off-link address has
+// no next hop and forwards nothing, so the uplink's gateway is used with
+// "-ifscope iface" instead.
+func escapeAdd(p netip.Prefix, iface, gw string) []string {
+	return escapeRouteCmd("add", p, iface, gw)
+}
+
+func escapeDel(p netip.Prefix, iface, gw string) []string {
+	return escapeRouteCmd("delete", p, iface, gw)
+}
+
+func escapeRouteCmd(op string, p netip.Prefix, iface, gw string) []string {
 	family := "inet"
 	pfx := p.Addr().String()
 	if p.Addr().Is6() {
@@ -263,31 +308,41 @@ func escapeArgs(op string, p netip.Prefix, iface string) []string {
 	if p.Bits() < p.Addr().BitLen() {
 		arg = "-net"
 	}
-	return []string{"-q", "-n", op, "-" + family, arg, pfx, "-interface", iface}
+	base := []string{"-q", "-n", op, "-" + family, arg, pfx}
+	if gw == "" {
+		return append(base, "-interface", iface)
+	}
+	return append(base, gw, "-ifscope", iface)
 }
 
-// dropEscape removes escape routes this run installed.
+// ptp reports whether iface is a point-to-point tunnel interface, where
+// "-interface iface" routes forward and a gateway is not needed.
+func ptp(iface string) bool {
+	return strings.HasPrefix(iface, "utun")
+}
+
+// dropEscape removes escape routes this run installed. Entries whose
+// removal fails are kept, so a later Sync/stop can retry instead of
+// forgetting them.
 func dropEscape() {
 	mu.Lock()
 	defer mu.Unlock()
-	for key := range escaped {
+	for key, old := range escaped {
 		p, err := netip.ParsePrefix(key)
 		if err != nil {
+			delete(escaped, key)
 			continue
 		}
-		iface, _, err := uplink("inet", "")
-		if err != nil || iface == "" {
-			continue
+		if err := run("route", escapeDel(p, old.iface, old.gw)...); err == nil {
+			delete(escaped, key)
 		}
-		_ = run("route", escapeArgs("delete", p, iface)...)
 	}
-	clear(escaped)
 }
 
 var (
 	mu      sync.Mutex
 	added   = map[string]scopedDefault{} // family -> route Up added
-	escaped = map[string]struct{}{}      // escape routes this run installed
+	escaped = map[string]escapeRoute{}   // prefix -> escape route this run installed
 )
 
 // Uplink and scopedDefaults are the netif lookups syncScoped verifies with;

@@ -577,8 +577,9 @@ func run(ctx context.Context, o runOptions) error {
 	// syncTUN follows network and config changes: tun.ipv6, kill_switch
 	// and system_route apply without a restart.
 	syncTUN := func() {
+		tr, _ := config.LoadRules(e.rulesPath(o))
 		if ne, err := load(); err == nil {
-			if next := tunOptions(ne, nil, o.tunName); !next.Equal(tunOpts) {
+			if next := tunOptions(ne, tr, o.tunName); !next.Equal(tunOpts) {
 				if err := tun.Up(next); err != nil {
 					fmt.Fprintln(os.Stderr, "TUN:", err)
 				} else {
