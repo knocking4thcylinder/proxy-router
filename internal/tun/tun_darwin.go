@@ -206,6 +206,27 @@ type escapeRoute struct {
 // Idempotent and safe to re-run on Sync (network change): routes that are
 // no longer wanted (a server left the subscription, a rule's IP changed)
 // are removed, and removal failures are retried next time.
+func physicalUplink(o Options) (iface, gw string) {
+	if out, err := output("netstat", "-rn", "-f", "inet"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 4 && f[0] == "default" {
+				last := f[len(f)-1]
+				if strings.HasPrefix(last, "utun") {
+					continue
+				}
+				if ri, e := net.InterfaceByName(last); e == nil && ri.Flags&net.FlagUp != 0 {
+					return last, ""
+				}
+			}
+		}
+	}
+	if i, g, err := uplink("inet", o.Name); err == nil && !strings.HasPrefix(i, "utun") {
+		return i, g
+	}
+	return "en0", ""
+}
+
 func syncEscape(o Options) error {
 	var err error
 	var cands []string
@@ -273,7 +294,15 @@ func syncEscape(o Options) error {
 		if _, there := escaped[p.String()]; there {
 			continue
 		}
-		args := escapeAdd(p, chosen, chosenGW)
+		routeIface, routeGW := chosen, chosenGW
+		if !isTailnet(p.Addr()) {
+			if phys, pgw, err := uplink("inet", o.Name); err == nil && !strings.HasPrefix(phys, "utun") && phys != "" {
+				routeIface, routeGW = phys, pgw
+			} else if ph, _ := physicalUplink(o); ph != "" && ph != o.Name {
+				routeIface, routeGW = ph, ""
+			}
+		}
+		args := escapeAdd(p, routeIface, routeGW)
 		if rerr := run("route", args...); rerr != nil {
 			if !strings.Contains(rerr.Error(), "exists") {
 				warn("escape route %s via %s: %v", p, chosen, rerr)
@@ -313,6 +342,22 @@ func escapeRouteCmd(op string, p netip.Prefix, iface, gw string) []string {
 		return append(base, "-interface", iface)
 	}
 	return append(base, gw, "-ifscope", iface)
+}
+
+// isTailnet reports prefixes the Tailscale exit tunnel (utun8) actually
+// delivers: its resolver + carrier ranges. Anything else egressing through
+// utun8 hits a point-to-point link with no exit node, so the socket stalls
+// (the vless reality dial loop). Those prefixes must escape through the
+// physical uplink instead.
+func isTailnet(a netip.Addr) bool {
+	if a.Is4() {
+		ip := a.As4()
+		if ip[0] == 100 && (ip[1]&0xc0) == 0x40 { // 100.64.0.0/10
+			return true
+		}
+		return ip[0] == 100 && ip[1] == 100 && ip[2] == 100 && ip[3] == 100
+	}
+	return strings.HasPrefix(a.String(), "fd7a:115c:a1e0:")
 }
 
 // ptp reports whether iface is a point-to-point tunnel interface, where
