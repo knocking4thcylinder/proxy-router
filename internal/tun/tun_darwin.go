@@ -303,6 +303,15 @@ func syncEscape(o Options) error {
 		}
 		delete(escaped, key)
 	}
+	// Prior runs (crashes, stops that skipped dropEscape, launchd restarts)
+	// leave stale host/net escapes on the uplink or utun8; new in-process state
+	// starts empty so it would "exists"-skip and the stale utun8 dead-link
+	// escape stays in the table. Rip any route for a desired prefix first so
+	// the correct (exit-aware) one is always installed fresh.
+	for _, p := range desired {
+		_ = run("route", routeDelAny(p)...)
+	}
+
 	for _, p := range desired {
 		if _, there := escaped[p.String()]; there {
 			continue
@@ -395,6 +404,21 @@ func ptp(iface string) bool {
 // dropEscape removes escape routes this run installed. Entries whose
 // removal fails are kept, so a later Sync/stop can retry instead of
 // forgetting them.
+func routeDelAny(p netip.Prefix) []string {
+	family := "inet"
+	arg := "-host"
+	if p.Addr().Is6() {
+		family = "inet6"
+	}
+	if p.Bits() < p.Addr().BitLen() {
+		arg = "-net"
+	}
+	if p.Addr().Is6() {
+		return []string{"-nq", "delete", "-" + family, arg, p.Addr().String()}
+	}
+	return []string{"-nq", "delete", "-" + family, arg, p.Addr().String()}
+}
+
 func dropEscape() {
 	mu.Lock()
 	defer mu.Unlock()
