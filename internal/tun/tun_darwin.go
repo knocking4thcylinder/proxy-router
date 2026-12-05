@@ -227,6 +227,11 @@ func physicalUplink(o Options) (iface, gw string) {
 	return "en0", ""
 }
 
+func utun8HasIPv4() bool {
+	out, err := output("ifconfig", "utun8")
+	return err == nil && strings.Contains(out, "inet 100.")
+}
+
 func syncEscape(o Options) error {
 	var err error
 	var cands []string
@@ -300,6 +305,19 @@ func syncEscape(o Options) error {
 				routeIface, routeGW = phys, pgw
 			} else if ph, _ := physicalUplink(o); ph != "" && ph != o.Name {
 				routeIface, routeGW = ph, ""
+			}
+		}
+		// utun8 is only a carrier when it holds a 100.x Tailscale address (exit
+		// node / magic dns); without it the point-to-point link dead-ends the
+		// daemon's own server dial (000 loop). Tailnet ranges ride utun8 either
+		// way; public literals fall back to the uplink when utun8 is bare.
+		if strings.HasPrefix(chosen, "utun") && !isTailnet(p.Addr()) && !utun8HasIPv4() {
+			if !strings.HasPrefix(routeIface, "utun") {
+				// already physical
+			} else if phys, _, err := uplink("inet", o.Name); err == nil && phys != "" && !strings.HasPrefix(phys, "utun") {
+				routeIface, routeGW = phys, ""
+			} else {
+				routeIface = "en0"
 			}
 		}
 		args := escapeAdd(p, routeIface, routeGW)
