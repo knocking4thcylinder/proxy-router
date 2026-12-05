@@ -469,7 +469,8 @@ func run(ctx context.Context, o runOptions) error {
 		if err := tun.WaitForInterface(o.tunName, 5*time.Second); err != nil {
 			return err
 		}
-		tunOpts = tunOptions(e, o.tunName)
+		tr, _ := config.LoadRules(e.rulesPath(o))
+		tunOpts = tunOptions(e, tr, o.tunName)
 		// The service keeps the kill switch when it exits: it's restarted
 		// (by systemd/launchd, or "proxy-router restart"), and when it's
 		// stopped, "proxy-router stop" removes it. In the foreground, the
@@ -482,6 +483,11 @@ func run(ctx context.Context, o runOptions) error {
 		}()
 		if err := tun.Up(tunOpts); err != nil {
 			return fmt.Errorf("TUN: %w", err)
+		}
+		if runtime.GOOS == "darwin" {
+			if err := tun.EnsureKillSwitch(tunOpts); err != nil {
+				fmt.Fprintln(os.Stderr, "TUN: pf anchor reload:", err)
+			}
 		}
 		if closer, err := serveOutside(o.tunName); err != nil {
 			fmt.Fprintln(os.Stderr, "TUN: ping can't go around the TUN:", err)
@@ -571,8 +577,9 @@ func run(ctx context.Context, o runOptions) error {
 	// syncTUN follows network and config changes: tun.ipv6, kill_switch
 	// and system_route apply without a restart.
 	syncTUN := func() {
+		tr, _ := config.LoadRules(e.rulesPath(o))
 		if ne, err := load(); err == nil {
-			if next := tunOptions(ne, o.tunName); !next.Equal(tunOpts) {
+			if next := tunOptions(ne, tr, o.tunName); !next.Equal(tunOpts) {
 				if err := tun.Up(next); err != nil {
 					fmt.Fprintln(os.Stderr, "TUN:", err)
 				} else {

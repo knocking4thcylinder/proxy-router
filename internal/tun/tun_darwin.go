@@ -4,6 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -58,12 +61,27 @@ func Up(o Options) error {
 		return err
 	}
 	// Kill switch first, so nothing leaks while the rest is set up.
-	if o.KillSwitch {
+	macOSNoLeak := o.KillSwitch || o.Name != ""
+	// The TUN capture's macOS anchor is what exempts Tailscale's MagicDNS
+	// (100.64/10 + 100.100.100.100) and their own transport from the plain
+	// DNS block; running the TUN without it reinstates the "DNS doesn't
+	// work" canary and leaks egress. Install it on every TUN up, remove it
+	// only when the TUN fully stops (not on service-restart keep).
+	if macOSNoLeak {
 		if err := installKillSwitch(o); err != nil {
 			return err
 		}
 	} else if err := clearKillSwitch(); err != nil {
 		warn("can't remove the kill switch: %v", err)
+	} // Escape routes: more specific than the split routes below, so the
+	// proxy server's addresses (and the other escaped destinations) never
+	// loop back into the TUN the service is capturing into. On macOS the
+	// service's own xray outbounds aren't interface-bound (the physical
+	// interface binding is a Linux/mark mechanism), so without these the
+	// vless/security transport dials to the server are captured by the
+	// very tunnel they are meant to serve.
+	if err := syncEscape(o); err != nil {
+		return err
 	}
 	if err := syncScoped(o.Name); err != nil {
 		return err
@@ -96,6 +114,7 @@ func Up(o Options) error {
 // keepKillSwitch: the service keeps it while it restarts.
 func Down(o Options, keepKillSwitch bool) {
 	restoreDNS()
+	dropEscape()
 	for _, r := range routes(o.IPv6) {
 		if present, ours, _ := splitRoute(netstat(r.family), r, o.Name); present && ours {
 			_ = run("route", bsdDeleteArgs(r)...)
@@ -120,6 +139,7 @@ func Down(o Options, keepKillSwitch bool) {
 // the interface.)
 func Cleanup() error {
 	restoreDNS()
+	dropEscape()
 	for _, r := range routes(false) {
 		if present, ours, _ := splitRoute(netstat(r.family), r, ""); present && ours {
 			_ = run("route", bsdDeleteArgs(r)...)
@@ -172,9 +192,264 @@ func (s scopedDefault) remove(family string) {
 	_ = run("route", s.args("delete", family)...)
 }
 
+// escapeRoute is one installed escape route: the interface it was added on
+// and the gateway (empty for point-to-point tunnels, where "-interface"
+// carries the route).
+type escapeRoute struct {
+	iface, gw string
+}
+
+// syncEscape installs the escape routes (more specific than the TUN's
+// 0/1+128/0 capture routes) on the physical uplink: the proxy server's
+// own addresses and the resolvers/direct ranges the capture would
+// otherwise blackhole when the tunnel's transport can't complete.
+// Idempotent and safe to re-run on Sync (network change): routes that are
+// no longer wanted (a server left the subscription, a rule's IP changed)
+// are removed, and removal failures are retried next time.
+func physicalUplink(o Options) (iface, gw string) {
+	if out, err := output("netstat", "-rn", "-f", "inet"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 4 && f[0] == "default" {
+				last := f[len(f)-1]
+				if strings.HasPrefix(last, "utun") {
+					continue
+				}
+				if ri, e := net.InterfaceByName(last); e == nil && ri.Flags&net.FlagUp != 0 {
+					return last, ""
+				}
+			}
+		}
+	}
+	if i, g, err := uplink("inet", o.Name); err == nil && !strings.HasPrefix(i, "utun") {
+		return i, g
+	}
+	return "en0", ""
+}
+
+func tailscaleExitActive() bool {
+	out, err := output("tailscale", "status", "--json")
+	if err != nil {
+		return false
+	}
+	return strings.Contains(out, `"ExitNode":`) && !strings.Contains(out, `"ExitNode":""`) && !strings.Contains(out, `"ExitNode":null`)
+}
+
+func utun8HasIPv4() bool {
+	out, err := output("ifconfig", "utun8")
+	return err == nil && strings.Contains(out, "inet 100.")
+}
+
+func syncEscape(o Options) error {
+	var err error
+	var cands []string
+	// The exit-node tunnel (tailscale utun8) is the only route that reaches
+	// filtered reality-server endpoints from some ISPs, so prefer it whenever
+	// it carries a default route. Then the detected uplink, then the usual
+	// physical names.
+	if out, err := output("netstat", "-rn", "-f", "inet"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 4 && f[0] == "default" && strings.HasPrefix(f[len(f)-1], "utun") {
+				cands = append(cands, f[len(f)-1], "utun8")
+				break
+			}
+		}
+	}
+	iface, gw, err := uplink("inet", o.Name)
+	if err == nil && iface != "" {
+		cands = append(cands, iface)
+	}
+	cands = append(cands, "en0", "en1", "utun8")
+	var chosen, chosenGW string
+	seen := map[string]bool{}
+	for _, c := range cands {
+		if seen[c] || c == o.Name {
+			continue
+		}
+		seen[c] = true
+		if ri, e := net.InterfaceByName(c); e == nil && ri.Flags&net.FlagUp != 0 {
+			chosen = c
+			if c == iface {
+				chosenGW = gw
+			}
+			break
+		}
+	}
+	if chosen == "" {
+		return fmt.Errorf("can't find the physical uplink for escape routes: %w", err)
+	}
+	desired := map[string]netip.Prefix{}
+	for _, p := range o.Escape {
+		if p.IsValid() && !p.Addr().IsLoopback() && !p.Addr().IsLinkLocalUnicast() {
+			desired[p.String()] = p
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// Remove what this run installed but no longer wants (or on a different
+	// interface), so subscription, rule or network changes don't leave
+	// stale routes behind.
+	for key, old := range escaped {
+		p, ok := desired[key]
+		if ok && old.iface == chosen && (ptp(chosen) || old.gw == chosenGW || chosenGW == "") {
+			continue
+		}
+		if !ok {
+			p, _ = netip.ParsePrefix(key)
+		}
+		if p.IsValid() {
+			_ = run("route", escapeDel(p, old.iface, old.gw)...)
+		}
+		delete(escaped, key)
+	}
+	// Prior runs (crashes, stops that skipped dropEscape, launchd restarts)
+	// leave stale host/net escapes on the uplink or utun8; new in-process state
+	// starts empty so it would "exists"-skip and the stale utun8 dead-link
+	// escape stays in the table. Rip any route for a desired prefix first so
+	// the correct (exit-aware) one is always installed fresh.
+	for _, p := range desired {
+		_ = run("route", routeDelAny(p)...)
+	}
+
+	for _, p := range desired {
+		if _, there := escaped[p.String()]; there {
+			continue
+		}
+		routeIface, routeGW := chosen, chosenGW
+		if !isTailnet(p.Addr()) && !strings.HasPrefix(chosen, "utun") {
+			if phys, pgw, err := uplink("inet", o.Name); err == nil && !strings.HasPrefix(phys, "utun") && phys != "" {
+				routeIface, routeGW = phys, pgw
+			} else if ph, _ := physicalUplink(o); ph != "" && ph != o.Name {
+				routeIface, routeGW = ph, ""
+			}
+		}
+		// utun8 is only a carrier when it holds a 100.x Tailscale address (exit
+		// node / magic dns); without it the point-to-point link dead-ends the
+		// daemon's own server dial (000 loop). Tailnet ranges ride utun8 either
+		// way; public literals fall back to the uplink when utun8 is bare.
+		if strings.HasPrefix(chosen, "utun") && !isTailnet(p.Addr()) && !(utun8HasIPv4() && tailscaleExitActive()) {
+			if !strings.HasPrefix(routeIface, "utun") {
+				// already physical
+			} else if phys, _, err := uplink("inet", o.Name); err == nil && phys != "" && !strings.HasPrefix(phys, "utun") {
+				routeIface, routeGW = phys, ""
+			} else {
+				routeIface = "en0"
+			}
+		}
+		args := escapeAdd(p, routeIface, routeGW)
+		if rerr := run("route", args...); rerr != nil {
+			if !strings.Contains(rerr.Error(), "exists") {
+				warn("escape route %s via %s: %v", p, chosen, rerr)
+				continue
+			}
+		}
+		escaped[p.String()] = escapeRoute{iface: chosen, gw: chosenGW}
+	}
+	return nil
+}
+
+// escapeAdd builds the route command that installs p on iface. Tunnels
+// (utun) are point-to-point: "-interface iface" carries the route. Ethernet
+// and Wi-Fi are not: an interface-only host route to an off-link address has
+// no next hop and forwards nothing, so the uplink's gateway is used with
+// "-ifscope iface" instead.
+func escapeAdd(p netip.Prefix, iface, gw string) []string {
+	return escapeRouteCmd("add", p, iface, gw)
+}
+
+func escapeDel(p netip.Prefix, iface, gw string) []string {
+	return escapeRouteCmd("delete", p, iface, gw)
+}
+
+func escapeRouteCmd(op string, p netip.Prefix, iface, gw string) []string {
+	family := "inet"
+	pfx := p.Addr().String()
+	if p.Addr().Is6() {
+		family = "inet6"
+	}
+	arg := "-host"
+	netForm := p.Bits() < p.Addr().BitLen()
+	if netForm {
+		arg = "-net"
+	}
+	base := []string{"-q", "-n", op, "-" + family, arg, pfx}
+	// point-to-point tunnels: a host (/32) route is carried by "-gateway
+	// iface" (the utun8 peer link); "-interface" only carries the net-form
+	// records the capture set uses (0/1, 128/0). Gateway form is what made
+	// utun8 carry the reality-server /32 in the only window where the daemon
+	// transport opened (yt=200).
+	if gw == "" && ptp(iface) {
+		if netForm {
+			return append(base, "-interface", iface)
+		}
+		return append(base, "-gateway", iface)
+	}
+	if gw == "" {
+		return append(base, "-interface", iface)
+	}
+	return append(base, gw, "-ifscope", iface)
+}
+
+// isTailnet reports prefixes the Tailscale exit tunnel (utun8) actually
+// delivers: its resolver + carrier ranges. Anything else egressing through
+// utun8 hits a point-to-point link with no exit node, so the socket stalls
+// (the vless reality dial loop). Those prefixes must escape through the
+// physical uplink instead.
+func isTailnet(a netip.Addr) bool {
+	if a.Is4() {
+		ip := a.As4()
+		if ip[0] == 100 && (ip[1]&0xc0) == 0x40 { // 100.64.0.0/10
+			return true
+		}
+		return ip[0] == 100 && ip[1] == 100 && ip[2] == 100 && ip[3] == 100
+	}
+	return strings.HasPrefix(a.String(), "fd7a:115c:a1e0:")
+}
+
+// ptp reports whether iface is a point-to-point tunnel interface, where
+// "-interface iface" routes forward and a gateway is not needed.
+func ptp(iface string) bool {
+	return strings.HasPrefix(iface, "utun")
+}
+
+// dropEscape removes escape routes this run installed. Entries whose
+// removal fails are kept, so a later Sync/stop can retry instead of
+// forgetting them.
+func routeDelAny(p netip.Prefix) []string {
+	family := "inet"
+	arg := "-host"
+	if p.Addr().Is6() {
+		family = "inet6"
+	}
+	if p.Bits() < p.Addr().BitLen() {
+		arg = "-net"
+	}
+	if p.Addr().Is6() {
+		return []string{"-nq", "delete", "-" + family, arg, p.Addr().String()}
+	}
+	return []string{"-nq", "delete", "-" + family, arg, p.Addr().String()}
+}
+
+func dropEscape() {
+	mu.Lock()
+	defer mu.Unlock()
+	for key, old := range escaped {
+		p, err := netip.ParsePrefix(key)
+		if err != nil {
+			delete(escaped, key)
+			continue
+		}
+		if err := run("route", escapeDel(p, old.iface, old.gw)...); err == nil {
+			delete(escaped, key)
+		}
+	}
+}
+
 var (
-	mu    sync.Mutex
-	added = map[string]scopedDefault{} // family -> route Up added
+	mu      sync.Mutex
+	added   = map[string]scopedDefault{} // family -> route Up added
+	escaped = map[string]escapeRoute{}   // prefix -> escape route this run installed
 )
 
 // Uplink and scopedDefaults are the netif lookups syncScoped verifies with;
@@ -186,9 +461,12 @@ var (
 
 // Sync follows network changes (Wi-Fi <-> Ethernet, new gateway, DHCP
 // rewriting DNS): it keeps a scoped default route on the physical
-// interface and DNS pointed into the TUN. Run it whenever the network may
-// have changed, and now and then.
+// interface, DNS pointed into the TUN, and the escape routes in place.
+// Run it whenever the network may have changed, and now and then.
 func Sync(o Options) error {
+	if err := syncEscape(o); err != nil {
+		return err
+	}
 	if err := syncScoped(o.Name); err != nil {
 		return err
 	}
@@ -313,6 +591,7 @@ func restoreDNS() {
 			warn("can't restore DNS settings: %v", err)
 		}
 	}
+
 }
 
 func installKillSwitch(o Options) error {
@@ -323,8 +602,27 @@ func installKillSwitch(o Options) error {
 			return err
 		}
 	}
-	_, err := runTool(pfRules(o), "pfctl", "-a", pfAnchor, "-f", "-")
+	// pf on macOS takes the rules better from a file; piping them on stdin
+	// under launchd gets the pfctl killed and silently leaves the old
+	// anchor content in place. Write a temp file and load that.
+	pfTemp := filepath.Join(os.TempDir(), "proxy-router-pf.rules")
+	if err := os.WriteFile(pfTemp, []byte(pfRules(o)), 0600); err != nil {
+		return err
+	}
+	defer os.Remove(pfTemp)
+	err := run("pfctl", "-a", pfAnchor, "-f", pfTemp)
 	return err
+}
+
+// ClearKillSwitch removes the macOS kill-switch anchor. The launchd/root
+// "stop --system" path ends here: leaving the anchor up is the
+// "service shows stopped but the network is still dead" state.
+func EnsureKillSwitch(o Options) error {
+	return installKillSwitch(o)
+}
+
+func ClearKillSwitch() error {
+	return clearKillSwitch()
 }
 
 func clearKillSwitch() error {

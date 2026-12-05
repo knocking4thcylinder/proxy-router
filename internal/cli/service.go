@@ -20,6 +20,7 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/secpath"
 	"github.com/knocking4thcylinder/proxy-router/internal/service"
+	"github.com/knocking4thcylinder/proxy-router/internal/tun"
 )
 
 type startOptions struct {
@@ -534,6 +535,15 @@ func waitStarted(dir string, t service.Target, begin time.Time) error {
 }
 
 func stopService(remove, systemOnly bool) error {
+	// darwin: any system stop (CLI, tray, launchd unload path landed here as
+	// `stop --system`) must take the TUN capture down no matter what: the pf
+	// anchor residue and the escape host routes are what turned "status:
+	// stopped" into "network still dead" (and they survived a restart that
+	// respawned the service).
+	if runtime.GOOS == "darwin" {
+		_ = tun.Cleanup()
+	}
+
 	userT, sysT, err := targets()
 	if err != nil {
 		return err
@@ -582,6 +592,14 @@ func stopService(remove, systemOnly bool) error {
 		if err != nil {
 			return err
 		}
+		if runtime.GOOS == "darwin" && t.Scope == service.System && !liveForegroundTUN() {
+			// stop --system leaves the pf kill-switch anchor up on macOS;
+			// the plain stop form removes it. Make both forms clean.
+			// A live foreground TUN run owns that anchor: leave it alone.
+			if err := tun.ClearKillSwitch(); err != nil {
+				fmt.Fprintf(os.Stderr, "TUN: can't remove the kill switch: %v\n", err)
+			}
+		}
 		if remove {
 			fmt.Printf("removed the %s-mode %s\n", modeName(t), t)
 		} else {
@@ -600,7 +618,28 @@ func stopService(remove, systemOnly bool) error {
 		}
 	}
 	clearTUN()
+	if runtime.GOOS == "darwin" && !liveForegroundTUN() {
+		// sudoers stop --system and the already-stopped branch never
+		// ran the per-target clear: empty the pf anchor so the network
+		// comes back without a password. A live foreground TUN run owns
+		// that anchor: leave it alone.
+		if err := tun.ClearKillSwitch(); err != nil {
+			fmt.Fprintf(os.Stderr, "TUN: can't remove the kill switch: %v\n", err)
+		}
+	}
 	return nil
+}
+
+// liveForegroundTUN reports whether a proxy-router TUN run is active in
+// the foreground (not the background service). Such a run owns the pf
+// anchor: stopping the background service must not clear its kill switch.
+func liveForegroundTUN() bool {
+	dir, err := configDir()
+	if err != nil {
+		return false
+	}
+	st, ok := readRunStatus(dir)
+	return ok && !st.Service && st.Mode == "tun"
 }
 
 func showStatus() error {
