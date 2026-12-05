@@ -227,6 +227,14 @@ func physicalUplink(o Options) (iface, gw string) {
 	return "en0", ""
 }
 
+func tailscaleExitActive() bool {
+	out, err := output("tailscale", "status", "--json")
+	if err != nil {
+		return false
+	}
+	return strings.Contains(out, `"ExitNode":`) && !strings.Contains(out, `"ExitNode":""`) && !strings.Contains(out, `"ExitNode":null`)
+}
+
 func utun8HasIPv4() bool {
 	out, err := output("ifconfig", "utun8")
 	return err == nil && strings.Contains(out, "inet 100.")
