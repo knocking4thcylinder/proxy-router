@@ -369,10 +369,22 @@ func escapeRouteCmd(op string, p netip.Prefix, iface, gw string) []string {
 		family = "inet6"
 	}
 	arg := "-host"
-	if p.Bits() < p.Addr().BitLen() {
+	netForm := p.Bits() < p.Addr().BitLen()
+	if netForm {
 		arg = "-net"
 	}
 	base := []string{"-q", "-n", op, "-" + family, arg, pfx}
+	// point-to-point tunnels: a host (/32) route is carried by "-gateway
+	// iface" (the utun8 peer link); "-interface" only carries the net-form
+	// records the capture set uses (0/1, 128/0). Gateway form is what made
+	// utun8 carry the reality-server /32 in the only window where the daemon
+	// transport opened (yt=200).
+	if gw == "" && ptp(iface) {
+		if netForm {
+			return append(base, "-interface", iface)
+		}
+		return append(base, "-gateway", iface)
+	}
 	if gw == "" {
 		return append(base, "-interface", iface)
 	}
