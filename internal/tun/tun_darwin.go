@@ -295,7 +295,7 @@ func syncEscape(o Options) error {
 			continue
 		}
 		routeIface, routeGW := chosen, chosenGW
-		if !isTailnet(p.Addr()) {
+		if !isTailnet(p.Addr()) && !strings.HasPrefix(chosen, "utun") {
 			if phys, pgw, err := uplink("inet", o.Name); err == nil && !strings.HasPrefix(phys, "utun") && phys != "" {
 				routeIface, routeGW = phys, pgw
 			} else if ph, _ := physicalUplink(o); ph != "" && ph != o.Name {
