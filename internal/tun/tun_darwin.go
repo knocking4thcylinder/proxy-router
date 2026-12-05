@@ -328,7 +328,7 @@ func syncEscape(o Options) error {
 		// node / magic dns); without it the point-to-point link dead-ends the
 		// daemon's own server dial (000 loop). Tailnet ranges ride utun8 either
 		// way; public literals fall back to the uplink when utun8 is bare.
-		if strings.HasPrefix(chosen, "utun") && !isTailnet(p.Addr()) && !utun8HasIPv4() {
+		if strings.HasPrefix(chosen, "utun") && !isTailnet(p.Addr()) && !(utun8HasIPv4() && tailscaleExitActive()) {
 			if !strings.HasPrefix(routeIface, "utun") {
 				// already physical
 			} else if phys, _, err := uplink("inet", o.Name); err == nil && phys != "" && !strings.HasPrefix(phys, "utun") {
