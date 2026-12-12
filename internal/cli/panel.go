@@ -114,6 +114,14 @@ func (panelTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 		return pText
 	case theme.ColorNamePrimary:
 		return pAcc
+	case theme.ColorNameHyperlink:
+		return pAccInk
+	case theme.ColorNameSuccess:
+		return pGood
+	case theme.ColorNameWarning:
+		return pWarn
+	case theme.ColorNameError:
+		return pBad
 	case theme.ColorNameScrollBar:
 		return color.NRGBA{255, 255, 255, 40}
 	}
@@ -175,6 +183,8 @@ type panel struct {
 	speedDone  int
 	speedTotal int
 	rev        int    // changes whenever a result does
+	copiedAddr string // briefly highlights the proxy address that was just copied
+	copiedSeq  int
 	page       string // "home", "settings" or "servers"
 	shown      string // what's on screen, to skip rebuilding it
 }
@@ -615,7 +625,7 @@ func (p *panel) refresh() {
 	var obj fyne.CanvasObject
 	var key string
 	p.mu.Lock()
-	key = fmt.Sprintf("%s|%#v|%v|%d|%d|%v|%d", p.page, m, st, len(p.results), p.done, p.testDone != nil, p.rev)
+	key = fmt.Sprintf("%s|%#v|%v|%d|%d|%v|%d|%s", p.page, m, st, len(p.results), p.done, p.testDone != nil, p.rev, p.copiedAddr)
 	p.mu.Unlock()
 	if p.page == "home" && live {
 		key += "|" + uptime(st.Started)
@@ -1017,17 +1027,26 @@ func (p *panel) modeSwitch(m trayModel) fyne.CanvasObject {
 // for the selected server.
 func (p *panel) switches(m trayModel) fyne.CanvasObject {
 	on := m.auto || m.autoSet
-	var head fyne.CanvasObject = container.NewBorder(nil, nil, txt("Auto-switch", 13, pText, true, false), toggleSwitch(on))
+	sub := "Fail over if the current server stalls."
+	if m.selName == "" {
+		sub = "Choose a server to enable auto-switch."
+	}
+	title := container.NewVBox(
+		txt("Auto-switch", 13, pText, true, false),
+		gap(2),
+		fitText(sub, 240, 11, pMute, false),
+	)
+	var head fyne.CanvasObject = container.NewBorder(nil, nil, title, container.NewCenter(toggleSwitch(on)))
 	if m.selName != "" && !m.busy {
 		head = newTap(head, func() { p.toggleAuto(!on) })
 	}
-	rows := []fyne.CanvasObject{head, gap(4)}
+	rows := []fyne.CanvasObject{head}
 	sw := readSwitches(logPath(p.t.dir), 2)
-	if len(sw) == 0 {
-		rows = append(rows, txt("Switch servers if the selected one stops working.", 11.5, pMute, false, false))
-	}
-	for _, s := range sw {
-		rows = append(rows, container.NewHBox(txt(s.at, 11.5, pDim, false, true), gap(8), fitText(s.from, 84, 11.5, pText, false), gap(4), txt("stalled →", 11.5, pBad, false, false), gap(4), fitText(s.to, 84, 11.5, pText, false)))
+	if len(sw) > 0 {
+		rows = append(rows, gap(8), hline(), gap(6))
+		for _, s := range sw {
+			rows = append(rows, container.NewHBox(txt(s.at, 11, pDim, false, true), gap(8), fitText(s.from, 84, 11.5, pText, false), gap(4), txt("stalled →", 11, pBad, false, false), gap(4), fitText(s.to, 84, 11.5, pText, false)))
+		}
 	}
 	return container.NewVBox(rows...)
 }
@@ -1371,7 +1390,11 @@ func iconImage(name string, size float32) fyne.CanvasObject {
 }
 
 func imageOf(r fyne.Resource, size float32) fyne.CanvasObject {
-	img := canvas.NewImageFromResource(theme.NewColoredResource(r, theme.ColorNameDisabled))
+	return tintedIcon(r, theme.ColorNameDisabled, size)
+}
+
+func tintedIcon(r fyne.Resource, colorName fyne.ThemeColorName, size float32) fyne.CanvasObject {
+	img := canvas.NewImageFromResource(theme.NewColoredResource(r, colorName))
 	img.FillMode = canvas.ImageFillContain
 	img.SetMinSize(fyne.NewSize(size, size))
 	return img

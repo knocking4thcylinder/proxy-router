@@ -126,17 +126,168 @@ func (p *panel) serverRow(m trayModel) fyne.CanvasObject {
 	return container.NewHBox(container.NewCenter(imageBytes(flagIcon(flag), 23)), gap(10), container.NewVBox(fitText(name, width, 13.5, pText, true), gap(2), fitText(sub, width, 11.5, pMute, false)), layout.NewSpacer(), right)
 }
 
-func (p *panel) settings(m trayModel) fyne.CanvasObject {
-	body := container.NewVBox(p.backHeader("Settings"), gap(12), rounded(pCard, pLine, 12, pad(14, 14, 12, 12, p.switches(m))))
-	add := func(label string, f func()) { body.Add(gap(9)); body.Add(button(label, pText, f)) }
-	for _, a := range m.addrs {
-		add("Copy "+a.label+"  "+a.addr, func() {
-			if err := copyText(a.addr); err != nil {
-				notify("Couldn't copy the address", err.Error())
-			}
-		})
+func sectionLabel(s string) fyne.CanvasObject {
+	return pad(0, 0, 4, 0, txt(s, 10.5, pDim, true, false))
+}
+
+func settingsCard(rows ...fyne.CanvasObject) fyne.CanvasObject {
+	var items []fyne.CanvasObject
+	for _, r := range rows {
+		if r == nil {
+			continue
+		}
+		if len(items) > 0 {
+			items = append(items, pad(0, 0, 12, 12, hline()))
+		}
+		items = append(items, r)
 	}
-	add("Show log", func() { openText(logPath(p.t.dir)) })
-	add("Open configuration folder", func() { openFolder(p.t.dir) })
+	return rounded(pCard, pLine, 12, container.NewVBox(items...))
+}
+
+func settingsRow(icon fyne.Resource, iconColor fyne.ThemeColorName, title, sub string, right fyne.CanvasObject, f func()) fyne.CanvasObject {
+	var rightW float32
+	if right != nil {
+		rightW = right.MinSize().Width
+	}
+	width := max(80, 240-rightW)
+	text := container.NewVBox(fitText(title, width, 13, pText, true))
+	if sub != "" {
+		text.Add(gap(1))
+		text.Add(fitText(sub, width, 11, pMute, false))
+	}
+	left := container.NewHBox(container.NewCenter(tintedIcon(icon, iconColor, 17)), gap(10), container.NewCenter(text))
+	row := container.NewBorder(nil, nil, left, container.NewCenter(right))
+	return newTap(pad(10, 10, 12, 12, row), f)
+}
+
+func (p *panel) copyProxyAddr(addr string) {
+	if err := copyText(addr); err != nil {
+		notify("Couldn't copy the address", err.Error())
+		return
+	}
+	p.mu.Lock()
+	p.copiedAddr = addr
+	p.copiedSeq++
+	seq := p.copiedSeq
+	p.mu.Unlock()
+	p.refresh()
+	time.AfterFunc(1500*time.Millisecond, func() {
+		p.mu.Lock()
+		changed := p.copiedSeq == seq && p.copiedAddr != ""
+		if changed {
+			p.copiedAddr = ""
+		}
+		p.mu.Unlock()
+		if changed {
+			p.queueRefresh()
+		}
+	})
+}
+
+func (p *panel) settings(m trayModel) fyne.CanvasObject {
+	head := container.NewBorder(nil, nil, p.backHeader("Settings"), pad(0, 0, 0, 6, container.NewCenter(txt(version(), 11, pDim, false, true))))
+	body := container.NewVBox(
+		head,
+		gap(10),
+		sectionLabel("FAILOVER"),
+		gap(5),
+		rounded(pCard, pLine, 12, pad(11, 11, 12, 12, p.switches(m))),
+	)
+
+	p.mu.Lock()
+	copied := p.copiedAddr
+	p.mu.Unlock()
+
+	if len(m.addrs) > 0 {
+		var rows []fyne.CanvasObject
+		for _, a := range m.addrs {
+			right := container.NewHBox(
+				txt(a.addr, 12, pAccInk, false, true),
+				gap(8),
+				tintedIcon(theme.ContentCopyIcon(), theme.ColorNameHyperlink, 15),
+			)
+			if copied == a.addr {
+				right = container.NewHBox(
+					txt("Copied", 11.5, pGood, true, false),
+					gap(6),
+					tintedIcon(theme.ConfirmIcon(), theme.ColorNameSuccess, 15),
+				)
+			}
+			row := container.NewBorder(nil, nil, txt(a.label, 13, pText, true, false), right)
+			rows = append(rows, newTap(pad(10, 10, 12, 12, row), func() { p.copyProxyAddr(a.addr) }))
+		}
+		body.Add(gap(12))
+		body.Add(sectionLabel("LOCAL PROXIES"))
+		body.Add(gap(5))
+		body.Add(settingsCard(rows...))
+	}
+
+	var sysRows []fyne.CanvasObject
+	if m.outdated && !m.foreground {
+		sysRows = append(sysRows, settingsRow(
+			theme.WarningIcon(), theme.ColorNameWarning,
+			"Update service", "Restart with this build",
+			imageOf(theme.NavigateNextIcon(), 16),
+			func() {
+				if !m.busy {
+					p.t.run("Restarting…", m.needRoot || m.tun, "restart")
+					p.refresh()
+				}
+			},
+		))
+	}
+	sysRows = append(sysRows,
+		settingsRow(
+			theme.ComputerIcon(), theme.ColorNameDisabled,
+			"Start tray at login", "Launch menu icon automatically",
+			toggleSwitch(m.autostart),
+			func() {
+				if p.t.exe == "" {
+					return
+				}
+				if err := setTrayAutostart(!m.autostart, p.t.exe, p.t.dir); err != nil {
+					notify("Couldn't change login item", err.Error())
+					return
+				}
+				p.shown = ""
+				p.refresh()
+			},
+		),
+		settingsRow(
+			theme.ListIcon(), theme.ColorNameDisabled,
+			"Routing rules", "Edit domain & IP rules",
+			imageOf(theme.NavigateNextIcon(), 16),
+			func() {
+				path := filepath.Join(p.t.dir, "routing.yaml")
+				if e, err := loadFromDir(p.t.dir); err == nil {
+					path = e.cfg.RulesPath()
+				}
+				openText(path)
+			},
+		),
+		settingsRow(
+			theme.DocumentIcon(), theme.ColorNameDisabled,
+			"Config file", "Edit config.yaml",
+			imageOf(theme.NavigateNextIcon(), 16),
+			func() { openText(filepath.Join(p.t.dir, "config.yaml")) },
+		),
+		settingsRow(
+			theme.FileTextIcon(), theme.ColorNameDisabled,
+			"Service log", "Open proxy-router.log",
+			imageOf(theme.NavigateNextIcon(), 16),
+			func() { openText(logPath(p.t.dir)) },
+		),
+		settingsRow(
+			theme.FolderOpenIcon(), theme.ColorNameDisabled,
+			"Config folder", "Reveal configuration files",
+			imageOf(theme.NavigateNextIcon(), 16),
+			func() { openFolder(p.t.dir) },
+		),
+	)
+
+	body.Add(gap(12))
+	body.Add(sectionLabel("SYSTEM & FILES"))
+	body.Add(gap(5))
+	body.Add(settingsCard(sysRows...))
 	return pad(10, 16, 14, 14, body)
 }

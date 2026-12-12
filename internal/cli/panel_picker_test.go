@@ -195,7 +195,8 @@ func TestPickerWindow(t *testing.T) {
 	m.groups = append(m.groups, trayGroup{name: "Three Very Long Subscription Name", servers: []string{"🇫🇮 Helsinki 01"}})
 	m.busy, m.status = true, "Updating subscriptions and restarting…"
 	m.configErr = "very long configuration error message that should truncate"
-	m.addrs = []trayAddr{{label: "SOCKS5", addr: "127.0.0.1:1080"}}
+	m.outdated = true
+	m.addrs = []trayAddr{{label: "SOCKS5", addr: "127.0.0.1:1080"}, {label: "HTTP", addr: "127.0.0.1:8080"}}
 	v.filter.query = "no-such-server"
 	v.update(m)
 	for _, obj := range []fyne.CanvasObject{
