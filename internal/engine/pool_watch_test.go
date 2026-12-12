@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"slices"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/xtls/xray-core/app/observatory"
@@ -40,51 +42,94 @@ func TestPoolProbeCadence(t *testing.T) {
 	}
 }
 
+type resetOnWrite struct{ net.Conn }
+
+func (resetOnWrite) Write([]byte) (int, error) { return 0, syscall.ECONNRESET }
+
+func TestPoolResetOnFirstWrite(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	var reports []Trouble
+	conn := newWatchedConn(resetOnWrite{a}, time.Minute, func(t Trouble) { reports = append(reports, t) })
+	defer conn.Close()
+	for range 2 {
+		if _, err := conn.Write(record(22, 90)); err != syscall.ECONNRESET {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	if len(reports) != 1 || reports[0].Kind != "cut" {
+		t.Fatalf("expected a single reset report, got %v", reports)
+	}
+}
+
 func TestPoolWatchFiltersAndCoalesces(t *testing.T) {
-	calls := make(chan []string, 2)
-	release := make(chan struct{})
-	defer close(release)
-	pool := &poolWatch{members: []string{"proxy~a", "proxy~b"}, check: func(tags []string) {
-		calls <- tags
-		<-release
-	}}
-	w := &Watcher{tag: "proxy", pool: pool}
-	monitor := func(in, out string) func(Trouble) {
-		ctx := session.ContextWithOutbounds(t.Context(), []*session.Outbound{{Tag: out}})
-		if in != "" {
-			ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: in})
+	synctest.Test(t, func(t *testing.T) {
+		var calls int
+		release := make(chan struct{})
+		members := []string{"proxy~a", "proxy~b"}
+		pool := &poolWatch{members: members, check: func(tags []string) {
+			if !slices.Equal(tags, members) {
+				t.Errorf("rechecked %v", tags)
+			}
+			calls++
+			<-release
+		}}
+		w := &Watcher{tag: "proxy", pool: pool}
+		monitor := func(in, out string) func(Trouble) {
+			ctx := session.ContextWithOutbounds(t.Context(), []*session.Outbound{{Tag: out}})
+			if in != "" {
+				ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: in})
+			}
+			_, report := w.monitor(ctx)
+			return report
 		}
-		_, report := w.monitor(ctx)
-		return report
-	}
-	if monitor("", "proxy~a") != nil || monitor("tun", "direct") != nil ||
-		monitor("socks", "proxy~ab") != nil || monitor("http", "pool:other~a") != nil {
-		t.Fatal("probe or unrelated traffic can trigger a recheck")
-	}
-	for _, in := range []string{"tun", "http", "socks"} {
-		if monitor(in, "proxy~b") == nil {
-			t.Fatalf("missed %s traffic", in)
+		if monitor("", "proxy~a") != nil || monitor("tun", "direct") != nil ||
+			monitor("socks", "proxy~ab") != nil || monitor("http", "pool:other~a") != nil {
+			t.Fatal("probe or unrelated traffic can trigger a recheck")
 		}
-	}
-	report := monitor("tun", "proxy~a")
-	for range 100 {
+		for _, in := range []string{"tun", "http", "socks"} {
+			if monitor(in, "proxy~b") == nil {
+				t.Fatalf("missed %s traffic", in)
+			}
+		}
+		// Write a TLS handshake to a peer that accepts it but never answers.
+		ctx := session.ContextWithInbound(t.Context(), &session.Inbound{Tag: "tun"})
+		ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{{Tag: "proxy~a"}})
+		stall, report := w.monitor(ctx)
+		c, peer := net.Pipe()
+		defer peer.Close()
+		conn := newWatchedConn(c, stall, report)
+		defer conn.Close()
+		go io.Copy(io.Discard, peer)
+		if _, err := conn.Write(record(22, 90)); err != nil {
+			t.Fatal(err)
+		}
+		want := func(n int) {
+			t.Helper()
+			synctest.Wait()
+			if calls != n {
+				t.Fatalf("got %d rechecks, want %d", calls, n)
+			}
+		}
+		want(0)
+		time.Sleep(5 * time.Second)
+		want(1)
+		time.Sleep(11 * time.Second)
 		report(Trouble{Kind: "dial"})
-	}
-	select {
-	case tags := <-calls:
-		if !slices.Equal(tags, pool.members) {
-			t.Fatalf("rechecked %v", tags)
+		want(1) // the previous check is still running
+		close(release)
+		synctest.Wait()
+		for range 100 {
+			report(Trouble{Kind: "dial"})
 		}
-	case <-time.After(time.Second):
-		t.Fatal("no recheck")
-	}
-	w.WatchPool(nil)
-	report(Trouble{Kind: "stall"})
-	select {
-	case <-calls:
-		t.Fatal("repeated check")
-	case <-time.After(20 * time.Millisecond):
-	}
+		want(2)
+		report(Trouble{Kind: "cut"})
+		want(2) // completed, still cooling down
+		time.Sleep(11 * time.Second)
+		w.WatchPool(nil)
+		report(Trouble{Kind: "stall"})
+		want(2) // stale connection from a replaced instance
+	})
 }
 
 // A local TCP relay makes a member reachable or unreachable without

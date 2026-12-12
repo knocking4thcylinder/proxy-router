@@ -137,6 +137,7 @@ func (w *Watcher) WatchPool(inst *core.Instance) {
 		observer, ok := inst.GetFeature(extension.ObservatoryType()).(extension.BurstObservatory)
 		selector, selectable := inst.GetFeature(outbound.ManagerType()).(outbound.HandlerSelector)
 		if ok && selectable {
+			// Xray's handler manager returns a cached, sorted tag list.
 			members := selector.Select([]string{share.MemberTag(w.tag, "")})
 			if len(members) > 1 {
 				pool = &poolWatch{members: members, check: observer.Check}
@@ -191,13 +192,15 @@ func (w *Watcher) monitor(ctx context.Context) (time.Duration, func(Trouble)) {
 		if on && ob.Tag == w.tag {
 			return stall, func(t Trouble) { w.report(gen, t) }
 		}
-		if pool != nil && slices.Contains(pool.members, ob.Tag) {
-			if in := session.InboundFromContext(ctx); in != nil {
-				switch in.Tag {
-				case "socks", "http", "tun":
-					return 5 * time.Second, func(Trouble) { w.recheck(pool) }
-				}
-			}
+		if pool == nil {
+			continue
+		}
+		in := session.InboundFromContext(ctx)
+		if in == nil || (in.Tag != "socks" && in.Tag != "http" && in.Tag != "tun") {
+			continue
+		}
+		if _, ok := slices.BinarySearch(pool.members, ob.Tag); ok {
+			return 5 * time.Second, func(Trouble) { w.recheck(pool) }
 		}
 	}
 	return 0, nil
@@ -397,7 +400,17 @@ func (c *watchedConn) Write(p []byte) (int, error) {
 		c.requested, c.gotThen = time.Now(), c.got
 	}
 	c.mu.Unlock()
-	return c.Conn.Write(p)
+	n, err := c.Conn.Write(p)
+	// A refused TLS handshake can surface on the first write, before
+	// Xray ever calls Read. Report the reset once, whichever sees it.
+	if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+		c.mu.Lock()
+		if !c.closed {
+			c.troubleLocked("cut", fmt.Sprintf("a connection was cut after %s: %s", kb(c.got), shortError(err)))
+		}
+		c.mu.Unlock()
+	}
+	return n, err
 }
 
 func (c *watchedConn) stalled() {
