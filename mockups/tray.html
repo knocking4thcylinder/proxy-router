@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px var(--font-sans,system-ui)}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:26px 20px;max-width:740px;margin:auto}h3{margin:0 0 10px;font-size:14px;font-weight:600}h3 span{font:12px monospace;opacity:.6;margin-right:9px}
+article{position:relative;overflow:hidden;border-radius:17px;padding:16px;background:var(--bg);color:var(--ink);font:13px system-ui;box-shadow:inset 0 0 0 1px var(--line),0 5px 12px #0001;--line:color-mix(in srgb,currentColor 13%,transparent);--soft:color-mix(in srgb,currentColor 6%,transparent)}
+.a{--bg:#fcfaf6;--ink:#29251f;--acc:#dd500d;--mut:#756f66;--on:white}
+.b{--bg:#102326;--ink:#ebfffc;--acc:#67e3c1;--mut:#a0bdb8;--on:#103632}
+.c{--bg:#f8faff;--ink:#192543;--acc:#375be1;--mut:#64708a;--on:white}
+.d{--bg:#191a1d;--ink:#f2f0eb;--acc:#ffbf68;--mut:#a6a6ad;--on:#24190b;border-radius:10px}
+.row,button,header,footer,.seg{display:flex;align-items:center;gap:9px}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;border-radius:7px;text-align:left}button:hover{background:var(--soft)}button:active{opacity:.7}svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+small,.mut{color:var(--mut);font-size:12px}strong{font-weight:620}.grow{flex:1}header{height:30px}header button{padding:5px}.dot{flex:none;display:inline-block;background:var(--acc);width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 14%,transparent);margin:0 3px}.off{--acc:var(--mut)}
+.switch{width:32px;height:19px;border-radius:20px;background:var(--mut);padding:3px}.switch:after{content:'';width:13px;height:13px;background:white;border-radius:50%}.yes{background:var(--acc)}.yes:after{margin-left:auto;background:var(--on)}
+.wide{width:100%}.sep{border-top:1px solid var(--line);margin:12px 0}.seg{background:var(--soft);padding:3px;gap:2px;border-radius:9px}.seg button{justify-content:center;flex:1;padding:6px;font-size:12px;font-weight:550}.sel{background:var(--bg);box-shadow:0 1px 4px #0002}.flag{width:22px;height:16px;border-radius:3px;background:linear-gradient(#b92236 33%,white 33% 66%,#23488e 66%);box-shadow:0 0 0 1px #8882}.f1{background:linear-gradient(#171717 33%,#dc3030 33% 66%,#ffd053 66%)}.f2{background:linear-gradient(90deg,transparent 29%,#174481 29% 46%,transparent 46%),linear-gradient(white 40%,#174481 40% 62%,white 62%)}
+footer{gap:10px;font-size:12px}footer button{gap:5px;padding:4px 0}footer svg{width:15px}.accent{color:var(--acc)}.mono,time{font:12px var(--font-mono,monospace)}.primary{background:var(--acc);color:var(--on);font-weight:620;padding:9px 13px;justify-content:center;border-radius:9px}.primary:hover{background:var(--acc);filter:brightness(.93)}
+.a header{height:44px}.a header strong{font-size:18px}.a header .switch{width:45px;height:26px}.a header .switch:after{width:20px;height:20px}.a .server{padding:7px 0 18px;font-size:15px}.auto{margin-top:15px}.b .hero{position:relative;padding:16px 0 22px}.hero strong{display:block;font-size:24px;letter-spacing:-.8px;margin-bottom:3px}.globe{position:absolute;width:138px;height:104px;right:-10px;top:-14px;pointer-events:none}.b .server{padding:12px 0}.b .seg,.d .seg{background:#ffffff10}.b .sel,.d .sel{background:#ffffff18}.b .primary{margin-top:14px}.c .server{padding:10px}.c .active{background:#e7edff;color:var(--acc)}.c .seg{margin:14px 0}.c .primary{font-size:12px;padding:7px 11px}.label{font:600 10px system-ui;text-transform:uppercase;letter-spacing:1.1px;color:var(--mut)}.d .server{font-size:18px;margin:14px 0}.chart{width:100%;height:45px;display:block;margin:5px 0 13px}.d .mono{font-size:11px}.d .primary{padding:6px 9px}.back{padding:8px 0}.list .server{padding:13px 4px}.list{min-height:253px}.list .row{margin:13px 0}
+.d header{gap:6px}.d .primary{font-size:12px}.d header button:last-child{padding:2px}article{container-type:inline-size}
+@container(max-width:295px){.d time{display:none}footer{gap:6px}.c header{gap:5px}.c .primary{padding:7px}.c footer{font-size:11px}}
+</style>
+<main></main>
+<script>
+const paths={gear:'M4 7h10m4 0h3M3 17h3m4 0h11M18 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M10 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',bolt:'M14 2 4 14h7l-1 8 10-12h-7z',right:'m9 6 6 6-6 6',copy:'M9 9h11v12H9zM5 15H3V3h11v2',check:'m4 12 5 5L20 6',power:'M12 2v9M6 5a9 9 0 1 0 12 0',back:'m14 5-7 7 7 7',log:'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4'}
+const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>',btn=(k,s,c='',title='')=>'<button type="button" data-k="'+k+'" class="'+c+'"'+(title?' title="'+title+'" aria-label="'+title+'"':'')+'>'+s+'</button>',space='<span class="grow"></span>',line='<div class="sep"></div>',names=['Amsterdam','Frankfurt','Helsinki'],ping=[24,32,46]
+function globe(){let dots=''
+for(let i=-80;i<=80;i+=5)for(let j=-90;j<=90;j+=5){let a=i*Math.PI/180,b=j*Math.PI/180,x=86+58*Math.sin(b)*Math.cos(a),y=64-58*Math.sin(a);dots+='<circle cx="'+x+'" cy="'+y+'" r=".95" opacity="'+(.16+.55*Math.cos(b))+'"/>'}
+return '<svg class="globe" viewBox="0 0 170 128"><g fill="var(--acc)" stroke="none" transform="rotate(24 86 64)">'+dots+'</g><path d="M38 80Q65 -9 132 49" stroke="var(--acc)"/><g fill="var(--acc)" stroke="none"><circle cx="38" cy="80" r="3"/><circle cx="132" cy="49" r="3"/></g></svg>'}
+const world=globe()
+;['Essentials','Connection','Server picker','Activity'].forEach((title,n)=>{
+let el=document.createElement('section'),type='abcd'[n],on=true,auto=true,tun=false,idx=0,page='',msg=''
+document.querySelector('main').append(el)
+function draw(){
+const status=on?'Connected':'Disconnected',dot='<i class="dot"></i>',time='<time class="mut">'+(on?'01:42:18':'00:00:00')+'</time>',gear=btn('more',icon('gear'),'','More options'),sw=k=>btn(k,'','switch '+((k=='power'?on:auto)?'yes':''),k=='power'?(on?'Disconnect':'Connect'):'Auto-switch'),power=btn('power',icon('power')+(on?'Disconnect':'Connect'),'primary '+(n==1?'wide':'')),fast=btn('fast',icon('bolt')+'Fastest','accent'),copy=on&&!tun?btn('copy',icon('copy')+(msg||':10808'),'mono','Simulate copying SOCKS5 address'):'',log=btn('log',icon('log')+'Log'),mode='<div class="seg">'+btn('proxy','Proxy',tun?'':'sel')+btn('tun','All traffic',tun?'sel':'')+'</div>',toggle='<div class="row auto">Auto-switch'+space+sw('auto')+'</div>',foot='<footer>'+fast+space+copy+log+'</footer>',row=(i=idx,list=false)=>btn(list?String(i):'servers','<i class="flag f'+i+'"></i><strong>'+names[i]+'</strong>'+space+'<small class="mono">'+ping[i]+' ms</small>'+(list?(idx==i?icon('check'):'<span style="width:17px"></span>'):icon('right')),'wide server '+(list&&idx==i?'active':'')),list=names.map((_,i)=>row(i,true)).join(''),head=dot+'<strong>'+status+'</strong>',chart='<svg class="chart" viewBox="0 0 300 45" preserveAspectRatio="none"><path stroke="#ffffff19" d="M0 5H300M0 22H300M0 40H300"/><path stroke="var(--acc)" d="'+(on?'M0 30 10 28 20 31 30 29 40 19 50 27 60 26 70 29 80 28 90 24 100 28 110 26 120 8 130 24 140 29 150 28 160 30 170 27 180 29 190 20 200 26 210 28 220 26 230 29 240 28 250 18 260 25 270 29 280 27 290 29 300 26':'M0 40H300')+'"/></svg>'
+let html=[
+'<header>'+dot+'<div><strong>'+status+'</strong><br>'+time+'</div>'+space+sw('power')+gear+'</header>'+line+row()+mode+toggle+line+foot,
+'<header><strong>Proxy Router</strong>'+space+gear+'</header><div class="hero">'+world+'<strong>'+status+'</strong>'+time+'</div>'+row()+mode+power,
+'<header>'+head+space+power+gear+'</header>'+mode+'<div class="row" style="margin:0 5px 8px"><span class="label">Servers</span>'+space+fast+'</div>'+list+line+'<footer>Auto-switch'+sw('auto')+space+copy+'</footer>',
+'<header>'+head+time+space+power+gear+'</header>'+row()+'<div class="row label">Latency'+space+'<span class="mono">60 seconds</span></div>'+chart+mode+toggle+line+foot][n]
+if(page)html='<div class="list">'+btn('back',icon('back')+({more:'Options',servers:'Servers',log:'Recent activity'}[page]),'back')+line+(page=='servers'?list+line+fast:page=='more'?row()+toggle+line+foot:'<p class="mono">10:18:02　Started in proxy mode</p><p class="mono">10:18:03　Connected to Amsterdam</p>')+'</div>'
+el.innerHTML='<h3><span>0'+(n+1)+'</span>'+title+'</h3><article class="'+type+(on?'':' off')+'">'+html+'</article>'
+}
+el.onclick=e=>{let b=e.target.closest('button');if(!b)return
+let k=b.dataset.k,prevPage=page
+if(k=='power')on=!on
+else if(k=='auto')auto=!auto
+else if(k=='tun'||k=='proxy')tun=k=='tun'
+else if(k=='copy'){msg='Copied';setTimeout(()=>{msg='';draw()},1000)}
+else if(k=='fast'||/^[0-2]$/.test(k)){auto=k=='fast';idx=auto?0:+k;page=''}
+else page=k=='back'?'':k
+draw()
+let target=el.querySelector('[data-k="'+k+'"]')||(k=='back'?el.querySelector('[data-k="'+prevPage+'"]'):el.querySelector('[data-k="back"]'))||el.querySelector('button')
+target?.focus({preventScroll:true})
+};draw()})
+</script>

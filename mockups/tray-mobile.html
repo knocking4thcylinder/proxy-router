@@ -1,0 +1,76 @@
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px var(--font-sans,system-ui)}main{max-width:730px;margin:auto}nav,.pair,header,button,.flex,.mode,.system,.state{display:flex;align-items:center;gap:10px}button,input{border:none;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;border-radius:12px}button{justify-content:center}button:hover{background:#9098ac18}button:active{transform:scale(.98)}button:focus-visible,input:focus{outline:2px solid var(--a,#8094ad)}nav{margin-bottom:16px;gap:6px}nav button,.demo button{flex:1;height:44px;border:1px solid #8884;font-weight:550;font-size:13px}nav i{height:14px;width:14px;border-radius:50%;background:var(--a);box-shadow:inset 0 0 0 1px #0001}nav .active{background:var(--secondary,#8882);border-color:var(--a)}.pair{align-items:flex-start;gap:22px;flex-wrap:wrap}section{flex:1 1 295px;min-width:0}h3{font-size:13px;margin:0 0 9px;font-weight:600}.grow{flex:1}
+.mint{--a:#72ecc8;--bg:#0e1c21;--mut:#99b3b9;--face:#153432;--ink:#effffc}
+.blue{--a:#a8afff;--bg:#131323;--mut:#acacc8;--face:#6566ef;--ink:#f6f5ff}
+.gold{--a:#ffb465;--bg:#1c1918;--mut:#bfaea2;--face:#36281e;--ink:#fff6ed}
+article{font:14px system-ui;color:var(--ink);background:var(--bg);border-radius:21px;padding:16px;--soft:color-mix(in srgb,var(--a) 10%,transparent);--line:#ffffff18;box-shadow:inset 0 0 0 1px var(--line),0 4px 10px #0002;position:relative;overflow:hidden;height:429px}
+.phone{border-radius:38px;padding:10px 18px 22px;height:668px;box-shadow:inset 0 0 0 4px #37393f,inset 0 0 0 6px #08090b,0 4px 10px #0002}.phone:after{content:'';position:absolute;bottom:11px;width:32%;height:4px;left:34%;background:#fff9;border-radius:6px}.system{height:29px;padding:0 10px;font-size:12px;font-weight:650;margin-bottom:10px}.system svg{width:61px;height:16px}.system:before{content:'';position:absolute;left:calc(50% - 37px);width:74px;height:21px;border-radius:20px;background:#05070a}
+header{height:36px;font-weight:650;letter-spacing:-.2px}header button{height:40px;min-width:40px}header button:last-child{margin-right:-7px}.phone header{font-size:16px;height:44px}svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}.logo{color:var(--a);width:24px;height:24px;background:var(--soft);border-radius:50%}
+.state{justify-content:center;font-size:14px;font-weight:570;gap:8px;height:34px}.state i{width:7px;height:7px;border-radius:50%;background:var(--a);box-shadow:0 0 0 4px var(--soft)}time,small{color:var(--mut);font-size:12px;font-weight:450}time{font:12px var(--font-mono,monospace)}.state time{margin-left:3px}
+.hero{position:relative;height:202px;display:grid;place-items:center;background:radial-gradient(closest-side,var(--soft),transparent);margin:0 -16px}.power{position:relative;border-radius:50%;width:152px;height:152px;flex-direction:column;color:var(--a);background:var(--face);border:2px solid var(--a);font-weight:620;font-size:15px;box-shadow:inset 0 0 26px var(--soft),0 0 35px var(--soft);transition:filter .15s,transform .15s}.power svg{height:34%;width:34%;stroke-width:1.6}.power:hover{background:var(--face);filter:brightness(1.14)}.power:active{transform:scale(.96)}.power:before{content:'';position:absolute;inset:-16px;border-radius:50%;background:repeating-conic-gradient(var(--a) 0 1deg,transparent 1deg 6deg);mask:radial-gradient(closest-side,transparent 93%,black 94%);opacity:.65}.blue .power{background:linear-gradient(150deg,#a6aaff,#716bed 55%,#5141bf);color:white;border:1px solid #ffffff50;box-shadow:0 0 0 8px #888aff21,0 0 0 16px #888aff0d,0 0 64px #747aff44}.blue .power:before{display:none}.gold .power{color:#241608;background:linear-gradient(#ffcc86,#ffa353);border:0}.gold .power:before{background:none;mask:none;border:1px solid var(--a);inset:-9px;box-shadow:0 0 0 6px #ffb4651c}.wave{position:absolute;width:100%;height:100%;stroke:var(--a);stroke-width:.65;opacity:.31;pointer-events:none}
+.idle .power{background:#ffffff08;color:var(--mut);border:2px solid var(--mut);box-shadow:0 0 0 9px #ffffff06}.idle .power:before,.idle .wave{display:none}.idle .state i{background:var(--mut)}
+.server{width:100%;height:56px;justify-content:flex-start;padding:0 11px;gap:11px;text-align:left}.server span{display:grid;gap:3px}.server strong{font-weight:590}.flag{width:24px;height:17px;border-radius:4px;background:linear-gradient(#bf283b 33%,white 33% 66%,#2957a3 66%)}.de{background:linear-gradient(#141414 33%,#e33232 33% 66%,#ffd052 66%)}.fi{background:linear-gradient(90deg,transparent 30%,#14448c 30% 46%,transparent 46%),linear-gradient(white 40%,#14448c 40% 62%,white 62%)}
+.chosen{background:#ffffff08;border:1px solid var(--line);height:62px;margin:7px 0 12px}.chosen:hover{border-color:var(--a)}.server svg{width:16px}.selected,.mode .active{background:var(--soft);color:var(--a)}.mode{background:#0003;padding:4px;gap:4px;border-radius:13px}.mode button{flex:1;height:36px;font-size:13px;font-weight:600;border-radius:9px}
+.phone .hero{height:259px}.phone .power{width:188px;height:188px;font-size:17px;gap:13px}.phone .state{height:44px;font-size:16px}.phone .chosen{height:70px;margin:8px 0}.phone .server{font-size:15px}.phone .server small{font-size:13px}.sub{height:43px;font-size:13px;color:var(--mut);font-weight:550}.sub button{height:43px;color:var(--a)}.phone .recent{height:57px}.demo{margin:22px 0;font-size:13px}.demo .flex{gap:6px}.demo button{height:39px}.demo p{opacity:.75;line-height:1.5;margin:10px 0}.back{margin-left:-9px}input{width:100%;cursor:text;padding:12px;background:#ffffff0a;border:1px solid var(--line);margin:12px 0 4px}input::placeholder{color:var(--mut)}.results{height:235px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--mut) transparent}.phone .results{height:395px}.fast,.toggle{height:51px;width:100%;justify-content:flex-start;padding:0 9px}.fast{color:var(--a)}.toggle b{width:36px;height:21px;border-radius:15px;background:var(--mut);padding:3px}.toggle b:before{content:'';display:block;width:15px;height:15px;border-radius:50%;background:var(--bg)}.toggle .yes{background:var(--a)}.yes:before{margin-left:auto}.note{color:var(--mut);line-height:1.5;margin:0 9px;font-size:13px}
+@media(max-width:628px){section{max-width:370px;margin:auto;flex-basis:100%}.demo{margin:14px 0 0}.demo p{margin-bottom:0}nav button{font-size:12px;gap:6px}.pair{gap:16px}}
+time{white-space:nowrap}.chosen{gap:8px}.phone .chosen small{font-size:12px}.flag{flex-shrink:0}article{container-type:inline-size}
+@container(max-width:280px){.chosen{gap:6px;padding:0 8px}.server .grow{display:none}.server time{margin-left:auto}.phone .chosen small{font-size:11px}}
+</style>
+<main><nav></nav><div class="pair"><section><h3>Desktop tray</h3><div id="tray"></div><div class="demo"><h3>Preview both screens</h3><div class="flex"><button type="button" data-id="home">Home</button><button type="button" data-id="pick">Servers</button><button type="button" data-id="settings">Settings</button></div><p>Try the power button or choose a server. Both previews share the same sample connection.</p></div></section><section><h3>Mobile</h3><div id="mobile"></div></section></div></main>
+<script>
+const servers=[['Amsterdam 01','nl','Personal',24],['Amsterdam 03','nl','Work',29],['Frankfurt 02','de','Work',32],['Helsinki 04','fi','Personal',46],['Amsterdam 02','nl','Personal',51],['Frankfurt 01','de','Personal',62]]
+const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({power:'M12 2v10M6 5a9 9 0 1 0 12 0',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',check:'m4 12 5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z'})[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(k,s,c='')=>'<button type="button" data-id="'+k+'" class="'+c+'">'+s+'</button>'
+const logo='<svg class="logo" viewBox="0 0 22 22"><path d="M11 17.6V12.6C11 10.2 6.6 10.4 6.6 6M11 12.6C11 10.2 15.4 10.4 15.4 6M4.4 7.9L6.6 5.4L8.8 7.9M13.2 7.9L15.4 5.4L17.6 7.9"/></svg>'
+const settings='<svg viewBox="0 0 24 24"><path d="M3 7h10m5 0h3M3 17h3m5 0h10"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>'
+const status='<div class="system">9:41'+gap+'<svg viewBox="0 0 61 16"><path stroke-width="3" d="M2 12v-1m4 1V8m4 4V5m4 7V2"/><path stroke-width="2.5" d="M21 5q6-5 13 0M24 8q3-3 7 0m-4 3h1"/><rect x="40" y="3" width="18" height="10" rx="3" stroke-width="1"/><path d="M43 6h12v4H43zM60 7v2" fill="currentColor"/></svg></div>'
+const wave='<svg class="wave" viewBox="0 0 350 220" preserveAspectRatio="none">'+Array.from({length:19},(_,i)=>'<path d="M-5 '+(60+i*5)+' C65 '+(210-i*10)+' 85 0 175 110 S280 '+(30+i*10)+' 355 '+(65+i*5)+'"/>').join('')+'</svg>'
+let theme='mint',on=true,tun=true,auto=false,idx=1,recent=[1,0,2],page='home',query=''
+function row(i,chosen=false){
+let [city,flag,group,ping]=servers[i]
+return btn(chosen?'pick':i,'<b class="flag '+flag+'"></b><span><strong>'+city+'</strong><small>'+group+(chosen?(auto?' · Auto-switch':' · Change server'):'')+'</small></span>'+gap+'<time>'+ping+' ms</time>'+(chosen?icon('next'):idx===i?icon('check'):''),'server '+(chosen?'chosen':idx===i?'selected':''))
+}
+function filter(){
+document.querySelectorAll('input').forEach(el=>el.value=query)
+document.querySelectorAll('.results').forEach(el=>el.innerHTML=servers.map((s,i)=>s.join(' ').toLowerCase().includes(query.trim().toLowerCase())?row(i):'').join('')||'<p>No matching servers</p>')
+}
+function draw(){
+document.querySelector('nav').innerHTML=Object.entries({mint:'Tide',blue:'Iris',gold:'Ember'}).map(([k,v])=>btn(k,'<i></i>'+v,k+(theme===k?' active':''))).join('')
+for(let phone of [false,true]){
+let header='<header>'+logo+'Proxy Router'+gap+btn('settings',settings)+'</header>'
+let state='<div class="state"><i></i>'+(on?'Connected':'Disconnected')+(on?'<time>01:42:18</time>':'')+'</div>'
+let hero='<div class="hero">'+(theme==='gold'?wave:'')+btn('power',icon('power')+(on?'Disconnect':'Connect'),'power')+'</div>'
+let mode='<div class="mode">'+btn('proxy','Proxy',tun?'':'active')+btn('tun','All traffic',tun?'active':'')+'</div>'
+let content=header+state+hero+row(idx,true)+(phone?'<div class="flex sub">Recent servers'+gap+btn('pick','All servers')+'</div>'+recent.slice(1).map(i=>row(i)).join(''):mode)
+if(page!=='home'){
+content='<header>'+btn('home',icon('back'),'back')+(page==='pick'?'Choose a server':'Settings')+'</header>'
+content+=page==='pick'?'<input aria-label="Search servers" type="search" placeholder="Search server or subscription">'+btn('fast',icon('bolt')+'Fastest available'+gap+'<small>Auto-switch</small>','fast')+'<div class="results"></div>':btn('auto','Auto-switch'+gap+'<b class="'+(auto?'yes':'')+'"></b>','toggle')+'<p class="note">Switch to a working server if this one stops responding. Choosing a specific server turns this off.</p>'+(phone?'':'<div class="sub flex">Routing mode</div>'+mode)
+}
+document.getElementById(phone?'mobile':'tray').innerHTML='<article class="'+theme+(phone?' phone':'')+(on?'':' idle')+'">'+(phone?status:'')+content+'</article>'
+}
+document.querySelectorAll('[data-id=settings] svg').forEach(el=>el.parentNode.setAttribute('aria-label','Settings'))
+document.querySelectorAll('.back').forEach(el=>el.setAttribute('aria-label','Back'))
+filter()
+}
+document.oninput=e=>{query=e.target.value;filter()}
+document.onclick=e=>{
+let b=e.target.closest('button');if(!b)return
+let k=b.dataset.id,phone=b.closest('.phone'),inNav=!!b.closest('nav'),inArticle=!!b.closest('article')
+if(['mint','blue','gold'].includes(k))theme=k
+else if(k==='power')on=!on
+else if(k==='auto')auto=!auto
+else if(k==='proxy'||k==='tun')tun=k==='tun'
+else if(k==='fast'||/^\d+$/.test(k)){auto=k==='fast';idx=auto?0:+k;recent=[idx,...recent.filter(i=>i!==idx)].slice(0,3);page='home'}
+else{page=k;query=''}
+draw()
+if(k==='pick')document.querySelector(phone?'.phone input':'input').focus({preventScroll:true})
+else if(inNav)document.querySelector('nav [data-id="'+k+'"]')?.focus({preventScroll:true})
+else if(inArticle){
+let root=document.getElementById(phone?'mobile':'tray')
+let target=root.querySelector('[data-id="'+k+'"]')||root.querySelector('[data-id="settings"]')||root.querySelector('button')
+target?.focus({preventScroll:true})
+}
+}
+document.onkeydown=e=>{if(e.key==='Escape'){page='home';draw()}else if(e.key==='Enter'&&e.target.matches('input'))document.querySelector('.results button')?.click()}
+draw()
+</script>

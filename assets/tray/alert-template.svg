@@ -1,5 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22">
-  <mask id="m"><rect width="22" height="22" fill="#fff"/><circle cx="17.5" cy="4.5" r="5.5" fill="#000"/></mask>
-  <path d="M11 17.6V12.6C11 10.2 6.6 10.4 6.6 6M11 12.6C11 10.2 15.4 10.4 15.4 6M4.4 7.9L6.6 5.4L8.8 7.9M13.2 7.9L15.4 5.4L17.6 7.9" fill="none" stroke="#000" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" mask="url(#m)"/>
-  <circle cx="17.5" cy="4.5" r="3.8" fill="#000"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<mask id="cut"><rect width="100" height="100" fill="white"/><circle cx="77" cy="77" r="29" fill="black"/></mask>
+<g mask="url(#cut)" transform="scale(.96)"><path fill="#000" d="M9 54 32 17Q35 12 41 12H80L69 30H44L29 54Z"/>
+<g transform="rotate(180 50 50)">
+<path fill="#000" d="M9 54 32 17Q35 12 41 12H80L69 30H44L29 54Z"/>
+</g>
+<path fill="#000" d="M34 63 50 37H66L50 63Z"/></g>
+<path fill="black" fill-rule="evenodd" d="M54 77a23 23 0 1 0 46 0a23 23 0 1 0-46 0M73 61h8v17h-8zM73 83h8v8h-8z"/>
 </svg>

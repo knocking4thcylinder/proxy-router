@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -35,7 +35,7 @@ import (
 )
 
 // panelCmd is the control window the tray opens: the status and the
-// server on one screen, the servers sorted by speed on another.
+// server on one screen, the server picker and settings on separate pages.
 func panelCmd() *cobra.Command {
 	var anchorFlag string
 	cmd := &cobra.Command{
@@ -73,20 +73,20 @@ func panelCmd() *cobra.Command {
 	return cmd
 }
 
-// The Ember palette.
+// The Iris palette.
 var (
-	pBg      = hexColor("#17181c")
-	pCard    = hexColor("#1f2025")
+	pBg      = hexColor("#131323")
+	pCard    = hexColor("#1e1e31")
 	pLine    = color.NRGBA{255, 255, 255, 18}
-	pText    = hexColor("#ecebe8")
-	pMute    = hexColor("#8f8d88")
-	pDim     = hexColor("#6f6d69")
-	pAcc     = hexColor("#ea580c")
-	pAccInk  = hexColor("#fdba74")
-	pAccSoft = color.NRGBA{234, 88, 12, 36}
-	pTint    = color.NRGBA{234, 88, 12, 56}
-	pSeg     = hexColor("#2c2d33")
-	pGood    = hexColor("#4ade80")
+	pText    = hexColor("#f6f5ff")
+	pMute    = hexColor("#acacc8")
+	pDim     = hexColor("#9797b3")
+	pAcc     = hexColor("#756af2")
+	pAccInk  = hexColor("#b6afff")
+	pAccSoft = color.NRGBA{120, 107, 242, 40}
+	pInset   = hexColor("#0e0e1a")
+	pSeg     = hexColor("#333151")
+	pGood    = hexColor("#8edec9")
 	pWarn    = hexColor("#facc15")
 	pBad     = hexColor("#f87171")
 	pNone    = color.NRGBA{}
@@ -98,7 +98,7 @@ func hexColor(s string) color.NRGBA {
 	return color.NRGBA{r, g, b, 255}
 }
 
-// panelTheme is Fyne's dark theme in the Ember colors, with no padding:
+// panelTheme is Fyne's dark theme in the Iris colors, with no padding:
 // the panel spaces things itself.
 type panelTheme struct{}
 
@@ -106,10 +106,22 @@ func (panelTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 	switch n {
 	case theme.ColorNameBackground, theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
 		return pBg
+	case theme.ColorNameDisabled:
+		return pMute
+	case theme.ColorNameInputBackground:
+		return pInset
 	case theme.ColorNameForeground:
 		return pText
 	case theme.ColorNamePrimary:
 		return pAcc
+	case theme.ColorNameHyperlink:
+		return pAccInk
+	case theme.ColorNameSuccess:
+		return pGood
+	case theme.ColorNameWarning:
+		return pWarn
+	case theme.ColorNameError:
+		return pBad
 	case theme.ColorNameScrollBar:
 		return color.NRGBA{255, 255, 255, 40}
 	}
@@ -119,7 +131,9 @@ func (panelTheme) Font(s fyne.TextStyle) fyne.Resource     { return theme.Defaul
 func (panelTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return theme.DefaultTheme().Icon(n) }
 func (panelTheme) Size(n fyne.ThemeSizeName) float32 {
 	switch n {
-	case theme.SizeNamePadding, theme.SizeNameInnerPadding:
+	case theme.SizeNameInnerPadding:
+		return 7
+	case theme.SizeNamePadding, theme.SizeNameInputBorder:
 		return 0
 	case theme.SizeNameText:
 		return 13
@@ -156,8 +170,9 @@ type panel struct {
 	// brings the OpenGL driver, fonts and textures with it).
 	idle *time.Timer
 
-	scroll *container.Scroll // keeps its offset while the page rebuilds
-	order  []panelOrder      // rows stay put while a scan updates them
+	picker *serverPicker
+	prefs  pickerPrefs
+	order  []panelOrder // rows stay put while a scan updates them
 
 	mu         sync.Mutex
 	results    map[string]engine.PingResult // by group + "\x00" + name
@@ -168,7 +183,9 @@ type panel struct {
 	speedDone  int
 	speedTotal int
 	rev        int    // changes whenever a result does
-	page       string // "home" or "servers"
+	copiedAddr string // briefly highlights the proxy address that was just copied
+	copiedSeq  int
+	page       string // "home", "settings" or "servers"
 	shown      string // what's on screen, to skip rebuilding it
 }
 
@@ -286,8 +303,12 @@ func (p *panel) run() error {
 		_ = os.Remove(sock)
 	}()
 
+	p.prefs.load(p.t.dir)
 	p.app = app.NewWithID("io.github.knocking4thcylinder.proxy-router")
 	p.app.Settings().SetTheme(panelTheme{})
+	if icon, err := trayIcons.ReadFile("icons/app.png"); err == nil {
+		p.app.SetIcon(fyne.NewStaticResource("proxy-router.png", icon))
+	}
 	p.win = newPanelWindow(p.app)
 	p.win.SetTitle("proxy-router")
 	p.win.SetPadded(false)
@@ -298,15 +319,7 @@ func (p *panel) run() error {
 			requestPanelPosition(p.win, *p.anchor)
 		}
 	}
-	p.win.Canvas().SetOnTypedKey(func(k *fyne.KeyEvent) {
-		if k.Name == fyne.KeyEscape {
-			if p.page == "servers" {
-				p.show("home")
-			} else {
-				p.hide()
-			}
-		}
-	})
+	p.win.Canvas().SetOnTypedKey(p.typedKey)
 	// Clicking anywhere outside the popover takes its focus away.
 	p.app.Lifecycle().SetOnExitedForeground(p.dismiss)
 	p.page = "home"
@@ -577,11 +590,27 @@ func (p *panel) toggleAction(now time.Time) panelToggle {
 // panelAvailable says whether this build has the control window.
 func panelAvailable() bool { return true }
 
+func (p *panel) typedKey(k *fyne.KeyEvent) {
+	if k.Name == fyne.KeyEscape {
+		if p.picker != nil && p.picker.search.Text != "" {
+			p.picker.search.SetText("")
+			if p.win != nil {
+				p.win.Canvas().Focus(p.picker.search)
+			}
+		} else if p.page != "home" {
+			p.show("home")
+		} else {
+			p.hide()
+		}
+	}
+}
+
 func (p *panel) show(page string) {
 	if page != p.page {
 		// A fresh visit to the servers page starts at the top, and a scan
 		// that was running elsewhere doesn't freeze its rows.
-		p.scroll = nil
+		p.win.Canvas().Unfocus()
+		p.picker = nil
 		p.order = nil
 	}
 	p.page = page
@@ -591,41 +620,38 @@ func (p *panel) show(page string) {
 
 // refresh rebuilds the page when anything on it changed.
 func (p *panel) refresh() {
-	m, e := p.t.modelWithEnv()
+	m := p.t.model()
 	st, live := readRunStatus(p.t.dir)
-	var offset float32
-	var fastest engine.PingResult
-	if p.page == "servers" {
-		fastest = p.fastestPreview(e)
-		if p.scroll != nil {
-			offset = p.scroll.Offset.Y
-		}
-	}
 	var obj fyne.CanvasObject
 	var key string
 	p.mu.Lock()
-	key = fmt.Sprintf("%s|%#v|%v|%d|%d|%v|%d", p.page, m, st, len(p.results), p.done, p.testDone != nil, p.rev)
+	key = fmt.Sprintf("%s|%#v|%v|%d|%d|%v|%d|%s", p.page, m, st, len(p.results), p.done, p.testDone != nil, p.rev, p.copiedAddr)
 	p.mu.Unlock()
-	if fastest.Entry.Server != nil {
-		key += fmt.Sprintf("|%s|%v|%g", fastest.Entry.String(), fastest.Latency, fastest.Speed)
+	if p.page == "home" && live {
+		key += "|" + uptime(st.Started)
 	}
 	if key == p.shown {
 		return
 	}
 	p.shown = key
-	if p.page == "servers" {
-		obj = p.servers(m, fastest)
-	} else {
+	switch p.page {
+	case "servers":
+		if p.picker != nil {
+			p.picker.update(m)
+			return
+		}
+		p.picker = p.newPicker(m)
+		obj = p.picker.root
+	case "settings":
+		obj = p.settings(m)
+	default:
 		obj = p.home(m, st, live)
 	}
 	p.win.SetContent(obj)
 	p.height = obj.MinSize().Height
 	p.win.Resize(fyne.NewSize(panelWidth, p.height))
-	if p.page == "servers" && p.scroll != nil {
-		// Put the list back where the user left it. Refresh clamps it to
-		// the new content, so a shorter list can't leave a blank gap.
-		p.scroll.Offset.Y = offset
-		p.scroll.Refresh()
+	if p.picker != nil {
+		p.win.Canvas().Focus(p.picker.search)
 	}
 	if p.styled && p.anchor != nil {
 		placePanelWindow(*p.anchor)
@@ -776,6 +802,10 @@ func (p *panel) seedScanFromCache(e *env) {
 		scan.results[pingKey(en.Group, en.Server.Name)] = cacheResult(en, rec)
 	}
 	p.fullScan = scan
+	// A warm start may only recheck the selected server. Keep the rest of
+	// the catalog visible without sharing the mutable scan map.
+	p.results = maps.Clone(scan.results)
+	p.rev++
 }
 
 func (p *panel) testProgress(cfg *config.Config, scan *panelScan, u engine.PingProgress) {
@@ -817,21 +847,9 @@ func (p *panel) queueRefresh() {
 	}
 }
 
-func (p *panel) fastestPreview(e *env) engine.PingResult {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if e != nil && p.fullScan.usable(e.cfg, time.Now()) {
-		if best, ok, _ := p.fullScan.pick(e.state.Entries()); ok {
-			return best
-		}
-	}
-	return engine.PingResult{}
-}
-
 const panelFastestAction = "Testing servers…"
 
-// selectFastest is the Fastest Available action on both pages.
-func (p *panel) selectFastest() {
+func (p *panel) selectMatching(allowed map[string]bool, group string) {
 	if !p.t.beginAction(panelFastestAction) {
 		return
 	}
@@ -841,10 +859,16 @@ func (p *panel) selectFastest() {
 			p.t.endAction()
 			p.queueRefresh()
 		}()
-		best, err := p.useFastest()
+		best, err := p.useMatching(allowed, group)
 		if err != nil {
 			p.t.actionFailed(panelFastestAction, err.Error(), err)
 			return
+		}
+		if p.win != nil {
+			fyne.Do(func() {
+				p.prefs.remember(serverID{best.Entry.Group, best.Entry.Server.Name})
+				p.savePrefs()
+			})
 		}
 		msg := fmt.Sprintf("fastest: %s (%s)", clean(best.Entry.String()), pingSummary(best))
 		fmt.Fprintln(os.Stderr, msg)
@@ -852,7 +876,7 @@ func (p *panel) selectFastest() {
 	}()
 }
 
-func (p *panel) useFastest() (engine.PingResult, error) {
+func (p *panel) useMatching(allowed map[string]bool, group string) (engine.PingResult, error) {
 	for {
 		// Re-read state after each wait so the choice uses current server
 		// identities and saving it preserves recent state changes.
@@ -881,10 +905,23 @@ func (p *panel) useFastest() (engine.PingResult, error) {
 				timer.Stop()
 				continue
 			}
-			best, found, covered := scan.pick(entries)
+			candidates := entries
+			if allowed != nil {
+				candidates = nil
+				for _, en := range entries {
+					if allowed[pingKey(en.Group, en.Server.Name)] {
+						candidates = append(candidates, en)
+					}
+				}
+				if len(candidates) == 0 {
+					p.mu.Unlock()
+					return engine.PingResult{}, errors.New("no matching servers remain")
+				}
+			}
+			best, found, covered := scan.pick(candidates)
 			if found {
 				p.mu.Unlock()
-				e.state.SelectAuto(best.Entry, "")
+				e.state.SelectAuto(best.Entry, group)
 				return best, e.state.Save()
 			}
 			if scan.finished.IsZero() {
@@ -921,104 +958,19 @@ func (p *panel) result(group, name string) (engine.PingResult, bool) {
 
 // ---- home ----
 
-func (p *panel) home(m trayModel, st runStatus, live bool) fyne.CanvasObject {
-	// Power, status and how long it's been up, on the state's tint.
-	icon := "off"
-	status, sub := "Disconnected", "Not protecting any traffic"
-	switch {
-	case m.busy:
-		icon, status, sub = "waiting", m.status, ""
-	case live && st.State == "waiting":
-		icon, status, sub = "waiting", "Waiting", st.Waiting
-	case live:
-		icon, status, sub = "on", "Connected", "for "+since(st.Started)
-	case m.connected:
-		icon, status, sub = "waiting", "Starting…", ""
-	case m.configErr != "":
-		icon, status, sub = "alert", "Can't connect", firstLine(m.configErr)
-	}
-	statusColor := pAccInk
-	if icon != "on" {
-		statusColor = pText
-	}
-	power := newTap(iconImage("icons/"+icon+".png", 52), func() {
-		if m.connected {
-			p.t.run("Disconnecting…", m.needRoot, "stop")
-		} else {
-			p.t.run("Connecting…", m.needRoot, "start", modeFlag(m.tun))
-		}
-		p.shown = ""
-	})
-	gear := imageOf(theme.SettingsIcon(), 16)
-	hero := container.NewHBox(power, gap(14), container.NewVBox(layout.NewSpacer(), txt(status, 16, statusColor, true, false), gap(2), txt(shorten(sub, 34), 12, pMute, false, false), layout.NewSpacer()), layout.NewSpacer(), container.NewVBox(gear, layout.NewSpacer()))
-	var heroBg fyne.CanvasObject = canvas.NewRectangle(pNone)
-	if icon == "on" {
-		heroBg = canvas.NewVerticalGradient(pTint, pNone)
-	}
-	top := container.NewStack(heroBg, pad(16, 14, 16, 16, hero))
-
-	// The server, the mode and what auto-switching did.
-	var rows []fyne.CanvasObject
-	rows = append(rows, newTap(pad(11, 11, 12, 12, p.serverRow(m)), func() { p.show("servers") }))
-	if !m.foreground {
-		rows = append(rows, hline(), pad(8, 8, 10, 10, p.modeSwitch(m)))
-	}
-	rows = append(rows, hline(), pad(8, 10, 12, 12, p.switches(m)))
-	card := rounded(pCard, pLine, 12, container.NewVBox(rows...))
-
-	// Actions.
-	fastest := iconButton("icons/bolt-ink.png", "Fastest Available", pAccInk, p.selectFastest)
-	acts := []fyne.CanvasObject{fastest}
-	if len(m.addrs) > 0 {
-		addr := m.addrs[0].addr
-		_, port, _ := strings.Cut(addr, ":")
-		acts = append(acts, button(":"+port+" ⧉", pText, func() { _ = copyText(addr) }))
-	}
-	acts = append(acts, button("Log", pText, func() { openText(logPath(p.t.dir)) }))
-	actions := container.NewBorder(nil, nil, nil, container.NewHBox(append([]fyne.CanvasObject{gap(6)}, spaced(acts[1:])...)...), acts[0])
-
-	body := container.NewVBox(top)
-	if m.actionErr != "" {
-		body.Add(pad(0, 0, 12, 12, p.actionErrBanner(m)))
-	}
-	body.Add(pad(0, 0, 12, 12, card))
-	body.Add(pad(12, 12, 12, 12, actions))
-	return container.NewStack(canvas.NewRectangle(pBg), body)
-}
-
 // actionErrBanner is the tray's last failed action. Notifications are easy
 // to miss, and the window is where the user looks when a button did
 // nothing; tapping the banner opens the log with the full command output.
 func (p *panel) actionErrBanner(m trayModel) fyne.CanvasObject {
 	text := container.NewVBox(
 		txt("Last action failed", 12, pWarn, true, false),
-		txt(shorten(firstLine(m.actionErr), 34), 11.5, pMute, false, false),
+		fitText(firstLine(m.actionErr), 210, 11.5, pMute, false),
 	)
 	left := container.NewHBox(container.NewVBox(layout.NewSpacer(), txt("⚠", 15, pWarn, true, false), layout.NewSpacer()), gap(9), text)
 	row := container.NewBorder(nil, nil, left, txt("Log ›", 11.5, pAccInk, false, false))
 	return newTap(rounded(pCard, pLine, 9, pad(9, 9, 10, 10, row)), func() {
 		openText(filepath.Join(p.t.dir, "panel.log"))
 	})
-}
-
-func (p *panel) serverRow(m trayModel) fyne.CanvasObject {
-	if m.selName == "" {
-		return container.NewHBox(txt("Choose a server", 14, pText, true, false), layout.NewSpacer(), txt("›", 14, pDim, false, false))
-	}
-	flag, name := splitFlag(m.selName)
-	country := m.selGroup
-	if _, after, ok := cutLast(name, "|"); ok {
-		country = after
-		name, _, _ = cutLast(name, "|")
-	}
-	title := container.NewHBox(txt(shorten(name, 20), 14, pText, true, false))
-	if m.auto || m.autoSet {
-		title.Add(gap(6))
-		title.Add(chip("AUTO"))
-	}
-	left := container.NewHBox(imageBytes(flagIcon(flag), 26), gap(11), container.NewVBox(title, txt(country, 12, pMute, false, false)))
-	right := container.NewHBox(p.latency(m.selGroup, m.selName, 12), gap(8), txt("›", 14, pDim, false, false))
-	return container.NewBorder(nil, nil, left, container.NewVBox(layout.NewSpacer(), right, layout.NewSpacer()))
 }
 
 // latency shows a server's test result: its speed over its latency, what's
@@ -1050,23 +1002,24 @@ func (p *panel) modeSwitch(m trayModel) fyne.CanvasObject {
 		on := m.tun == tun
 		bg, fg := pNone, pMute
 		if on {
-			bg, fg = pSeg, pText
+			bg, fg = pAccSoft, pAccInk
 		}
-		return newTap(rounded(bg, pNone, 7, pad(6, 6, 0, 0, container.NewCenter(txt(label, 12, fg, false, false)))), func() {
+		return newTap(rounded(bg, pNone, 7, pad(10, 10, 0, 0, container.NewCenter(txt(label, 12, fg, false, false)))), func() {
 			if on || m.busy || m.configErr != "" {
 				return
 			}
 			if m.connected {
 				p.t.run("Switching mode…", true, "start", modeFlag(tun))
+				p.refresh()
 				return
 			}
 			p.t.mu.Lock()
 			p.t.wantTUN = &tun
 			p.t.mu.Unlock()
-			p.shown = ""
+			p.refresh()
 		})
 	}
-	return container.NewGridWithColumns(2, opt("Proxy", false), opt("All Traffic", true))
+	return container.NewGridWithColumns(2, opt("Proxy", false), opt("All traffic", true))
 }
 
 // switches lists auto-switching's recent moves, from the log. The header
@@ -1074,17 +1027,26 @@ func (p *panel) modeSwitch(m trayModel) fyne.CanvasObject {
 // for the selected server.
 func (p *panel) switches(m trayModel) fyne.CanvasObject {
 	on := m.auto || m.autoSet
-	var head fyne.CanvasObject = container.NewBorder(nil, nil, txt("AUTO-SWITCH", 10.5, pDim, true, false), toggleSwitch(on))
+	sub := "Fail over if the current server stalls."
+	if m.selName == "" {
+		sub = "Choose a server to enable auto-switch."
+	}
+	title := container.NewVBox(
+		txt("Auto-switch", 13, pText, true, false),
+		gap(2),
+		fitText(sub, 240, 11, pMute, false),
+	)
+	var head fyne.CanvasObject = container.NewBorder(nil, nil, title, container.NewCenter(toggleSwitch(on)))
 	if m.selName != "" && !m.busy {
 		head = newTap(head, func() { p.toggleAuto(!on) })
 	}
-	rows := []fyne.CanvasObject{head, gap(4)}
+	rows := []fyne.CanvasObject{head}
 	sw := readSwitches(logPath(p.t.dir), 2)
-	if len(sw) == 0 {
-		rows = append(rows, txt("None yet: the server hasn't stopped working", 11.5, pMute, false, false))
-	}
-	for _, s := range sw {
-		rows = append(rows, container.NewHBox(txt(s.at, 11.5, pDim, false, true), gap(8), txt(shorten(s.from, 14), 11.5, pText, false, false), gap(4), txt("stalled →", 11.5, pBad, false, false), gap(4), txt(shorten(s.to, 14), 11.5, pText, false, false)))
+	if len(sw) > 0 {
+		rows = append(rows, gap(8), hline(), gap(6))
+		for _, s := range sw {
+			rows = append(rows, container.NewHBox(txt(s.at, 11, pDim, false, true), gap(8), fitText(s.from, 84, 11.5, pText, false), gap(4), txt("stalled →", 11, pBad, false, false), gap(4), fitText(s.to, 84, 11.5, pText, false)))
+		}
 	}
 	return container.NewVBox(rows...)
 }
@@ -1092,7 +1054,7 @@ func (p *panel) switches(m trayModel) fyne.CanvasObject {
 // toggleAuto turns auto-switching on or off for the selected server. A
 // running service picks the change up from state.json.
 func (p *panel) toggleAuto(on bool) {
-	e, err := load()
+	e, err := loadFromDir(p.t.dir)
 	if err == nil && e.state.Selected == nil {
 		err = errors.New("choose a server first")
 	}
@@ -1204,8 +1166,8 @@ type panelCountry struct {
 	trayCountry
 	working, tested int
 	best            engine.PingResult
-	bestServer      trayServer
-	selected        bool
+
+	selected bool
 }
 
 // panelOrder is one row's place in the servers list. While a scan runs the
@@ -1266,141 +1228,14 @@ func freezeCountries(order []panelOrder, ok, dead []panelCountry) ([]panelCountr
 	return frozenOK, frozenDead
 }
 
-func (p *panel) countries(m trayModel, testing bool) (ok, dead []panelCountry) {
-	cs, other := byCountry(m.groups)
-	if cs == nil {
-		// A short list: one row per subscription.
-		for _, g := range m.groups {
-			c := trayCountry{name: g.name}
-			for _, s := range g.servers {
-				_, label := splitFlag(s)
-				c.servers = append(c.servers, trayServer{g.name, s, label})
-			}
-			cs = append(cs, c)
-		}
-	} else if len(other) > 0 {
-		cs = append(cs, trayCountry{name: "Other", servers: other})
-	}
-	for _, c := range cs {
-		pc := panelCountry{trayCountry: c}
-		for _, s := range c.servers {
-			if s.group == m.selGroup && s.name == m.selName {
-				pc.selected = true
-			}
-			r, done := p.result(s.group, s.name)
-			if !done {
-				continue
-			}
-			pc.tested++
-			if r.Err == nil {
-				if pc.working == 0 || better(r, pc.best) {
-					pc.best, pc.bestServer = r, s
-				}
-				pc.working++
-			}
-		}
-		if pc.tested == len(c.servers) && pc.working == 0 {
-			dead = append(dead, pc)
-		} else {
-			ok = append(ok, pc)
-		}
-	}
-	// Fastest first; untested ones keep their order, after the tested.
-	slices.SortStableFunc(ok, func(a, b panelCountry) int {
-		switch {
-		case a.working == 0 && b.working == 0:
-			return 0
-		case a.working == 0:
-			return 1
-		case b.working == 0:
-			return -1
-		case better(a.best, b.best):
-			return -1
-		case better(b.best, a.best):
-			return 1
-		}
-		return 0
-	})
-	// Live results update the row contents, not their places. The split
-	// is frozen too, so a country can't jump to the footer mid-scan.
-	// Once the scan ends the list sorts itself again.
-	if testing && p.order != nil {
-		ok, dead = freezeCountries(p.order, ok, dead)
-	}
-	p.order = countryOrder(ok, dead)
-	return ok, dead
-}
-
-func (p *panel) servers(m trayModel, fastest engine.PingResult) fyne.CanvasObject {
-	back := newTap(txt("‹", 16, pMute, false, false), func() { p.show("home") })
-	top := container.NewBorder(nil, nil, container.NewHBox(back, gap(10), txt("Choose a Server", 14, pText, true, false)), imageOf(theme.SearchIcon(), 15))
-
-	p.mu.Lock()
-	testing, done, total, speedDone, speedTotal := p.testDone != nil, p.done, p.total, p.speedDone, p.speedTotal
-	var at time.Time
-	if p.fullScan != nil {
-		at = p.fullScan.finished
-	}
-	p.mu.Unlock()
-	sortLine := container.NewBorder(nil, nil, txt("Fastest first · working only", 11.5, pDim, false, false), newTap(txt(scanNote(testing, done, total, speedDone, speedTotal, at), 11.5, pMute, false, false), func() { go p.ping() }))
-
-	ok, dead := p.countries(m, testing)
-	title := "Fastest Available"
-	if m.busy && m.status == panelFastestAction {
-		title = m.status
-	}
-	fastestText := container.NewVBox(txt(title, 13, color.White, true, false))
-	var fastestDetail fyne.CanvasObject
-	if fastest.Entry.Server != nil {
-		flag, label := splitFlag(fastest.Entry.Server.Name)
-		detail := fmt.Sprintf("%d ms", fastest.Latency.Milliseconds())
-		if fastest.Speed > 0 {
-			detail = speedText(fastest.Speed) + " · " + detail
-		}
-		fastestText.Add(txt(shorten(label, 30), 11.5, color.NRGBA{255, 255, 255, 215}, false, false))
-		fastestDetail = container.NewHBox(container.NewVBox(layout.NewSpacer(), imageBytes(flagIcon(flag), 15), layout.NewSpacer()), gap(5), container.NewVBox(layout.NewSpacer(), txt(detail, 12, color.White, false, true), layout.NewSpacer()))
-	}
-	inner := container.NewBorder(nil, nil,
-		container.NewHBox(container.NewVBox(layout.NewSpacer(), iconImage("icons/bolt-white.png", 15), layout.NewSpacer()), gap(10), fastestText),
-		fastestDetail)
-	rows := []fyne.CanvasObject{newTap(rounded(pAcc, pNone, 9, pad(8, 8, 10, 10, inner)), p.selectFastest), gap(4)}
-	for _, c := range ok {
-		rows = append(rows, p.countryRow(c))
-	}
-	var names []string
-	for _, c := range dead {
-		if c.working == 0 {
-			names = append(names, c.name)
-		}
-	}
-	if len(names) > 0 {
-		rows = append(rows, gap(6), pad(7, 7, 10, 10, txt(shorten("Not responding: "+strings.Join(names, ", "), 44), 12, pDim, false, false)))
-	}
-	list := container.NewVBox(rows...)
-	content := pad(0, 10, 6, 6, list)
-	if p.scroll == nil {
-		p.scroll = container.NewVScroll(content)
-	} else {
-		// Swap the rows inside the existing scroll so its offset survives
-		// the rebuild.
-		p.scroll.Content = content
-	}
-	p.scroll.SetMinSize(fyne.NewSize(340, min(list.MinSize().Height+10, 470)))
-	scroll := p.scroll
-
-	body := container.NewVBox(pad(13, 8, 16, 12, top), pad(0, 6, 16, 16, sortLine))
-	if m.actionErr != "" {
-		body.Add(pad(0, 0, 16, 16, p.actionErrBanner(m)))
-	}
-	body.Add(scroll)
-	return container.NewStack(canvas.NewRectangle(pBg), body)
-}
-
 // scanNote is the servers header's progress text. Downloads overlap the
 // remaining latency probes, and their total only covers servers found
 // reachable so far, so keep both counts visible during a scan.
 func scanNote(testing bool, done, total, speedDone, speedTotal int, at time.Time) string {
 	if !testing {
+		if at.IsZero() {
+			return "Test servers ↻"
+		}
 		return "tested " + panelAgo(at) + " · ↻"
 	}
 	switch {
@@ -1411,53 +1246,6 @@ func scanNote(testing bool, done, total, speedDone, speedTotal int, at time.Time
 	default:
 		return fmt.Sprintf("speeds %d/%d…", speedDone, speedTotal)
 	}
-}
-
-func (p *panel) countryRow(c panelCountry) fyne.CanvasObject {
-	nameColor := pText
-	var bg color.Color = pNone
-	if c.selected {
-		nameColor, bg = pAccInk, pAccSoft
-	}
-	avail := fmt.Sprintf("%d/%d", c.working, len(c.servers))
-	if c.tested < len(c.servers) && c.working == 0 {
-		avail = fmt.Sprint(len(c.servers))
-	}
-	var rating fyne.CanvasObject = txt("…", 12, pDim, false, true)
-	if c.working > 0 {
-		lat := container.NewHBox(
-			container.NewVBox(layout.NewSpacer(), dot(p.latencyColor(c.best.Latency), 6), layout.NewSpacer()),
-			gap(5),
-			txt(fmt.Sprintf("%d ms", c.best.Latency.Milliseconds()), 12, pText, false, true),
-		)
-		switch {
-		case c.best.Speed > 0:
-			rating = container.NewVBox(txt(speedText(c.best.Speed), 11.5, speedColor(c.best.Speed), false, true), lat)
-		case c.best.SpeedErr != nil:
-			rating = container.NewVBox(txt(speedNote(c.best.SpeedErr), 11, pBad, false, true), lat)
-		default:
-			rating = lat
-		}
-	}
-	right := container.NewHBox(container.NewVBox(layout.NewSpacer(), txt(avail, 11.5, pDim, false, false), layout.NewSpacer()), gap(12), container.NewGridWrap(fyne.NewSize(72, 38), container.NewHBox(layout.NewSpacer(), rating)))
-	row := container.NewBorder(nil, nil, container.NewHBox(imageBytes(flagIcon(c.flag), 20), gap(10), container.NewVBox(layout.NewSpacer(), txt(c.name, 13, nameColor, false, false), layout.NewSpacer())), right)
-	return newTap(rounded(bg, pNone, 8, pad(6, 6, 10, 10, row)), func() {
-		// The country's fastest working server.
-		if c.working > 0 {
-			p.t.selectServer(c.bestServer.group, c.bestServer.name)
-			p.show("home")
-		}
-	})
-}
-
-// ---- pieces ----
-
-func since(t time.Time) string {
-	d := time.Since(t).Round(time.Minute)
-	if d < time.Hour {
-		return fmt.Sprintf("%d min", int(d.Minutes()))
-	}
-	return fmt.Sprintf("%d h %d min", int(d.Hours()), int(d.Minutes())%60)
 }
 
 func panelAgo(t time.Time) string {
@@ -1527,14 +1315,6 @@ func speedColor(bps float64) color.Color {
 	return pBad
 }
 
-func shorten(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return strings.TrimSpace(string(r[:n-1])) + "…"
-}
-
 func txt(s string, size float32, c color.Color, bold, mono bool) *canvas.Text {
 	t := canvas.NewText(s, c)
 	t.TextSize = size
@@ -1572,10 +1352,6 @@ func rounded(fill, stroke color.Color, radius float32, content fyne.CanvasObject
 	return container.NewStack(bg, content)
 }
 
-func chip(s string) fyne.CanvasObject {
-	return container.NewVBox(layout.NewSpacer(), rounded(pAccSoft, pNone, 5, pad(1, 1, 6, 6, txt(s, 10, pAccInk, true, false))), layout.NewSpacer())
-}
-
 // toggleSwitch is the small on/off control for a row's right edge: a
 // rounded track whose knob slides right when it's on.
 func toggleSwitch(on bool) fyne.CanvasObject {
@@ -1597,13 +1373,8 @@ func toggleSwitch(on bool) fyne.CanvasObject {
 	return container.NewGridWrap(fyne.NewSize(w, h), container.NewWithoutLayout(track, knob))
 }
 
-func iconButton(icon, label string, fg color.Color, f func()) fyne.CanvasObject {
-	content := container.NewCenter(container.NewHBox(container.NewVBox(layout.NewSpacer(), iconImage(icon, 13), layout.NewSpacer()), gap(6), txt(label, 12, fg, false, false)))
-	return newTap(rounded(pCard, pLine, 9, pad(8, 8, 10, 10, content)), f)
-}
-
 func button(label string, fg color.Color, f func()) fyne.CanvasObject {
-	return newTap(rounded(pCard, pLine, 9, pad(8, 8, 10, 10, container.NewCenter(txt(label, 12, fg, false, false)))), f)
+	return newTap(rounded(pCard, pLine, 9, pad(8, 8, 10, 10, container.NewCenter(fitText(label, 285, 12, fg, false)))), f)
 }
 
 func imageBytes(b []byte, size float32) fyne.CanvasObject {
@@ -1619,22 +1390,14 @@ func iconImage(name string, size float32) fyne.CanvasObject {
 }
 
 func imageOf(r fyne.Resource, size float32) fyne.CanvasObject {
-	img := canvas.NewImageFromResource(theme.NewColoredResource(r, theme.ColorNameDisabled))
+	return tintedIcon(r, theme.ColorNameDisabled, size)
+}
+
+func tintedIcon(r fyne.Resource, colorName fyne.ThemeColorName, size float32) fyne.CanvasObject {
+	img := canvas.NewImageFromResource(theme.NewColoredResource(r, colorName))
 	img.FillMode = canvas.ImageFillContain
 	img.SetMinSize(fyne.NewSize(size, size))
 	return img
-}
-
-// spaced puts a small gap between objs.
-func spaced(objs []fyne.CanvasObject) []fyne.CanvasObject {
-	var out []fyne.CanvasObject
-	for i, o := range objs {
-		if i > 0 {
-			out = append(out, gap(6))
-		}
-		out = append(out, o)
-	}
-	return out
 }
 
 // tap makes anything clickable.

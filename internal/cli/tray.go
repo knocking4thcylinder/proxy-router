@@ -29,11 +29,11 @@ import (
 )
 
 // icons/ is rendered from assets/tray/*.svg: rsvg-convert -w 64 for the
-// colored icons, -w 44 for the macOS template (monochrome) ones. The
-// states differ in shape, not just color, so the template ones tell them
-// apart too: a filled disc when connected, a dashed ring while starting or
-// waiting, the bare glyph when disconnected, and a badge on it when
-// something needs fixing.
+// colored icons, -w 44 for the macOS template (monochrome) ones. Panel
+// art uses 552 for dial*, 144 for power and 48 for save*. The app icon
+// is rendered from assets/icon.svg at 256 pixels. The tray
+// states differ in shape too: a slash when off, a dashed ring when
+// waiting and a badge when an action is required.
 //
 //go:embed icons/*.png
 var trayIcons embed.FS
@@ -329,11 +329,6 @@ func (t *tray) refresh() {
 }
 
 func (t *tray) model() trayModel {
-	m, _ := t.modelWithEnv()
-	return m
-}
-
-func (t *tray) modelWithEnv() (trayModel, *env) {
 	t.mu.Lock()
 	busy, wantTUN, actionErr := t.busy, t.wantTUN, t.lastError
 	t.mu.Unlock()
@@ -347,7 +342,7 @@ func (t *tray) modelWithEnv() (trayModel, *env) {
 	m.autostart = trayAutostartEnabled()
 	m.outdated = (us.Installed && t.outdated(t.userT)) || (ss.Installed && t.outdated(t.sysT))
 
-	e, err := load()
+	e, err := loadFromDir(t.dir)
 	switch {
 	case wantTUN != nil && !m.connected && !m.foreground:
 		m.tun = *wantTUN
@@ -442,7 +437,7 @@ func (t *tray) modelWithEnv() (trayModel, *env) {
 	if busy != "" {
 		m.status, m.busy = busy, true
 	}
-	return m, e
+	return m
 }
 
 func (t *tray) outdated(target service.Target) bool {
@@ -511,7 +506,7 @@ func (t *tray) build(m trayModel) {
 	more := systray.AddMenuItem("More", "")
 	t.onClick(more.AddSubMenuItem("Edit Routing Rules", ""), false, func() {
 		path := filepath.Join(t.dir, "routing.yaml")
-		if e, err := load(); err == nil {
+		if e, err := loadFromDir(t.dir); err == nil {
 			path = e.cfg.RulesPath()
 		}
 		openText(path)
@@ -691,14 +686,14 @@ func modeFlag(tun bool) string {
 	return "--no-tun"
 }
 
-func (t *tray) selectServer(group, name string) {
+func (t *tray) selectServer(group, name string) bool {
 	t.mu.Lock()
 	busy := t.busy != ""
 	t.mu.Unlock()
 	if busy {
-		return
+		return false
 	}
-	e, err := load()
+	e, err := loadFromDir(t.dir)
 	if err == nil {
 		err = fmt.Errorf("%s/%s no longer exists", group, name)
 		for _, en := range e.state.Entries() {
@@ -713,6 +708,7 @@ func (t *tray) selectServer(group, name string) {
 		notify("Couldn't select the server", err.Error())
 	}
 	t.poke()
+	return err == nil
 }
 
 func (t *tray) beginAction(what string) bool {
