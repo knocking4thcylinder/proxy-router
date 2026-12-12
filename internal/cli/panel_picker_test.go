@@ -233,6 +233,45 @@ func TestPickerWindow(t *testing.T) {
 	}
 }
 
+func TestPickerNavigationAcrossUpdates(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	a.Settings().SetTheme(panelTheme{})
+	w := a.NewWindow("panel")
+	defer w.Close()
+	w.SetPadded(false)
+	p := &panel{win: w}
+	m := trayModel{groups: []trayGroup{
+		{name: "One", servers: []string{"Auto", "Turbo", "🇳🇱 AMS1", "🇳🇱 AMS2", "🇳🇱 AMS3"}},
+		{name: "Two"}, {name: "Three"}, {name: "Four"},
+	}}
+	v := p.newPicker(m)
+	w.SetContent(v.root)
+	w.Resize(fyne.NewSize(panelWidth, v.root.MinSize().Height))
+	w.Show()
+
+	v.tabScroll.ScrollToOffset(fyne.NewPos(150, 0))
+	offset := v.tabScroll.Offset.X
+	v.update(m)
+	if offset == 0 || v.tabScroll.Offset.X != offset {
+		t.Fatalf("tab offset after refresh = %v, want %v", v.tabScroll.Offset.X, offset)
+	}
+
+	// Opening Netherlands collapses the two unassigned rows above it.
+	// A second Return should collapse Netherlands, not choose AMS2.
+	v.search.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
+	for _, key := range []fyne.KeyName{fyne.KeyReturn, fyne.KeyDown, fyne.KeyDown, fyne.KeyDown, fyne.KeyReturn} {
+		v.list.TypedKey(&fyne.KeyEvent{Name: key})
+	}
+	if v.list.highlighted != 1 || len(v.rows) != 5 || v.rows[1].country == nil || v.rows[1].country.flag != "🇳🇱" {
+		t.Fatalf("expected the expanded Netherlands header at index 1, highlight = %d", v.list.highlighted)
+	}
+	v.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if v.filter.expanded != "" || len(v.rows) != 2 {
+		t.Fatal("second Return did not collapse Netherlands")
+	}
+}
+
 func TestPanelToggleAuto(t *testing.T) {
 	p, e := panelFastestFixture(t, false)
 	target := service.Target{Scope: service.User, User: &user.User{HomeDir: t.TempDir()}}

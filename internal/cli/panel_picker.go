@@ -87,6 +87,7 @@ type serverPicker struct {
 	matches                        []trayServer
 	rows                           []pickerRow
 	root, header, controls, footer *fyne.Container
+	tabScroll                      *container.Scroll
 	search                         *pickerSearch
 	list                           *pickerList
 }
@@ -212,12 +213,21 @@ func (v *serverPicker) filters() fyne.CanvasObject {
 	}
 	var strip fyne.CanvasObject = tabs
 	if len(groups) > 2 {
-		// More than two subscriptions: keep the full names reachable.
-		line := container.NewHBox()
+		// Reuse the scroller so scan updates and filter changes preserve its offset.
+		var cells []fyne.CanvasObject
 		for _, o := range tabs.Objects {
-			line.Add(container.NewGridWrap(fyne.NewSize(105, 34), o))
+			cells = append(cells, container.NewGridWrap(fyne.NewSize(105, 34), o))
 		}
-		strip = container.NewHScroll(line)
+		if v.tabScroll == nil {
+			v.tabScroll = container.NewHScroll(container.NewHBox(cells...))
+		} else {
+			line := v.tabScroll.Content.(*fyne.Container)
+			line.Objects = cells
+			line.Refresh()
+		}
+		strip = v.tabScroll
+	} else {
+		v.tabScroll = nil
 	}
 	view := "Countries"
 	if f.flat || f.query != "" {
@@ -367,6 +377,9 @@ func (v *serverPicker) activate(r pickerRow) {
 	v.update(v.model)
 	for i, row := range v.rows {
 		if row.country != nil && countryKey(row.country.trayCountry) == key {
+			// Collapsing the previous country can move this header up.
+			// Keep keyboard activation on the header at its new index.
+			v.list.Highlight(i)
 			v.list.ScrollToOffset(float32(i * pickerRowHeight))
 			break
 		}
