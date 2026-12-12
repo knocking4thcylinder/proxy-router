@@ -37,7 +37,38 @@ func TestPickSplitRouteVPN(t *testing.T) {
 	}
 }
 
-func TestUplinkSkipsScopedRoutes(t *testing.T) {
+func TestDarwinScopedHostIsNotDefault(t *testing.T) {
+	const host = "default 192.168.1.10 UGHSbI en0\n"
+	table := "default 192.168.1.10 UGScg en0\n" + host + "0/1 utun99 UScg utun99\n"
+	if got := scopedDefaults(parseNetstat(table), "en0"); len(got) != 0 {
+		t.Fatalf("host route hid the missing scoped default: %v", got)
+	}
+	if r, ok := uplink(parseNetstat("default link#33 UCSg utun10\n"+host), ""); ok {
+		t.Fatalf("host route selected as physical uplink: %+v", r)
+	}
+	table += "default 192.168.1.10 UGScIg en0\n"
+	if got := scopedDefaults(parseNetstat(table), "en0"); len(got) != 1 || got[0] != "192.168.1.10" {
+		t.Fatalf("expected just the real scoped default, got %v", got)
+	}
+}
+
+func TestUplinkBehindExitNode(t *testing.T) {
+	table := `default            link#33            UCSg               utun10
+default            192.168.1.10       UGHSbI                en0
+default            192.168.1.10       UGScIg                en0
+0/1                utun99             UScg               utun99
+`
+	routes := parseNetstat(table)
+	selected, ok := uplink(routes, "utun99")
+	if !ok || !selected.Scoped || selected.Iface != "en0" || selected.Addr != "192.168.1.10" {
+		t.Fatalf("expected the scoped physical default, got %+v", selected)
+	}
+	if _, ok := uplink(routes, "en0"); ok {
+		t.Fatal("a tunnel cannot substitute for the excluded physical interface")
+	}
+}
+
+func TestUplinkPrefersUnscopedRoutes(t *testing.T) {
 	out := `default            192.168.31.1       UGScIg                en1
 default            192.168.1.1        UGScg                 en0
 0/1                utun99             UScg               utun99

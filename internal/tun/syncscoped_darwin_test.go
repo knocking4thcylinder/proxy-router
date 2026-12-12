@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/knocking4thcylinder/proxy-router/internal/netif"
 )
 
 // stubScoped points the netif lookups at canned answers and records every
@@ -14,7 +16,11 @@ import (
 func stubScoped(t *testing.T, up func(family, exclude string) (string, string, error), scoped func(family, iface string) ([]string, error)) (*[]string, func()) {
 	t.Helper()
 	oldUp, oldScoped, oldRun := uplink, scopedDefaults, runTool
-	uplink, scopedDefaults = up, scoped
+	uplink = func(family, exclude string) (netif.Route, error) {
+		iface, gateway, err := up(family, exclude)
+		return netif.Route{Iface: iface, Addr: gateway, Gateway: true}, err
+	}
+	scopedDefaults = scoped
 	var cmds []string
 	runTool = func(stdin, name string, args ...string) (string, error) {
 		cmds = append(cmds, strings.Join(append([]string{name}, args...), " "))
@@ -47,6 +53,60 @@ func wantCmds(t *testing.T, cmds *[]string, want ...string) {
 	if got := strings.Join(*cmds, "\n"); got != strings.Join(want, "\n") {
 		t.Fatalf("commands:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
 	}
+}
+
+func TestCapturePreservesExitNodeRoutes(t *testing.T) {
+	commands, done := stubScoped(t, en0Only("192.168.1.10"), nil)
+	defer done()
+	uplink = func(family, exclude string) (netif.Route, error) {
+		if family == "inet6" {
+			return netif.Route{}, errors.New("no IPv6 uplink")
+		}
+		return netif.Route{Iface: "en0", Addr: "192.168.1.10", Scoped: true, Gateway: true}, nil
+	}
+	record := runTool
+	var installed bool
+	var rules string
+	runTool = func(stdin, name string, args ...string) (string, error) {
+		if name == "netstat" && installed {
+			if args[len(args)-1] == "inet6" {
+				return "::/1 ::1 URS lo0\n8000::/1 ::1 URS lo0\n", nil
+			}
+			return "default link#33 UCSg utun10\n100.64/10 link#33 UCS utun10\n0/1 utun99 USc utun99\n128.0/1 utun99 USc utun99\n", nil
+		}
+		if name == "pfctl" && stdin != "" {
+			rules = stdin
+		}
+		if name == "route" || name == "pfctl" {
+			return record(stdin, name, args...)
+		}
+		return "", nil
+	}
+	options := NewOptions("utun99", false, true, []string{"100.64.0.0/10"})
+	if err := Up(options); err != nil {
+		t.Fatal(err)
+	}
+	installed = true
+	if err := Sync(options); err != nil {
+		t.Fatal(err)
+	}
+	Down(options, false)
+	removeStaleScoped()
+	if !strings.Contains(rules, "pass out quick inet from any to { 100.64.0.0/10 }") || strings.Contains(rules, "on utun8 ") {
+		t.Fatalf("expected a destination exemption, not a tunnel-wide bypass:\n%s", rules)
+	}
+	wantCmds(t, commands,
+		"pfctl -s info", "pfctl -E", "pfctl -a "+pfAnchor+" -f -",
+		"route -q -n add -inet -net 0.0.0.0/1 -interface utun99",
+		"route -q -n add -inet -net 128.0.0.0/1 -interface utun99",
+		"route -q -n add -inet6 -net ::/1 ::1 -reject",
+		"route -q -n add -inet6 -net 8000::/1 ::1 -reject",
+		"route -q -n delete -inet -net 0.0.0.0/1",
+		"route -q -n delete -inet -net 128.0.0.0/1",
+		"route -q -n delete -inet6 -net ::/1",
+		"route -q -n delete -inet6 -net 8000::/1",
+		"pfctl -a "+pfAnchor+" -F all",
+	)
 }
 
 func TestSyncScopedReaddsVanishedRoute(t *testing.T) {
@@ -89,10 +149,7 @@ func TestSyncScopedReplacesStaleGateway(t *testing.T) {
 	}
 }
 
-func TestSyncScopedVerifiesWithoutReadding(t *testing.T) {
-	// The route is there with the current gateway: no commands, even
-	// though the memory said otherwise (a crashed run's route, taken over
-	// so Down will remove it).
+func TestSyncScopedPreservesExistingRoute(t *testing.T) {
 	cmds, done := stubScoped(t, en0Only("192.168.1.10"), func(family, iface string) ([]string, error) {
 		return []string{"192.168.1.10"}, nil
 	})
@@ -101,12 +158,11 @@ func TestSyncScopedVerifiesWithoutReadding(t *testing.T) {
 	if err := syncScoped("utun99"); err != nil {
 		t.Fatal(err)
 	}
-	wantCmds(t, cmds) // nothing to do
-	mu.Lock()
-	_, recorded := added["inet"]
-	mu.Unlock()
-	if !recorded {
-		t.Fatal("the verified route wasn't recorded; Down couldn't remove it")
+	Down(Options{Name: "utun99"}, true)
+	for _, cmd := range *cmds {
+		if strings.HasPrefix(cmd, "route ") {
+			t.Fatalf("changed a pre-existing route: %s", cmd)
+		}
 	}
 }
 
@@ -172,27 +228,36 @@ func TestRemoveStaleScopedLeavesMatchingRoute(t *testing.T) {
 	wantCmds(t, cmds, "route -q -n delete -inet default 192.168.1.1 -ifscope en0")
 }
 
-func TestSyncScopedToleratesExistingRoute(t *testing.T) {
-	// The netstat raced a concurrent change: nothing scoped was seen, but
-	// the add reports File exists anyway. Tolerated, and recorded for
-	// Down; the next Sync verifies it.
-	_, done := stubScoped(t, en0Only("192.168.1.10"), func(family, iface string) ([]string, error) {
-		return nil, nil
-	})
-	defer done()
-	runTool = func(stdin, name string, args ...string) (string, error) {
-		err := errors.New("route: writing to routing socket: File exists")
-		return err.Error(), err
-	}
-
-	if err := syncScoped("utun99"); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	got := added["inet"]
-	mu.Unlock()
-	if got != (scopedDefault{"en0", "192.168.1.10"}) {
-		t.Fatalf("added = %+v, want the tolerated route", got)
+func TestSyncScopedConcurrentAdd(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		have []string
+		fail bool
+	}{
+		{"matching", []string{"192.168.1.10"}, false},
+		{"wrong gateway", []string{"192.168.1.1"}, true},
+		{"missing", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			_, done := stubScoped(t, en0Only("192.168.1.10"), func(family, iface string) ([]string, error) {
+				reads++
+				if reads == 1 {
+					return nil, nil
+				}
+				return tc.have, nil
+			})
+			defer done()
+			runTool = func(stdin, name string, args ...string) (string, error) {
+				return "", errors.New("route: writing to routing socket: File exists")
+			}
+			if err := syncScoped("utun99"); (err != nil) != tc.fail || reads != 2 {
+				t.Fatalf("reads=%d err=%v", reads, err)
+			}
+			if _, ok := added["inet"]; ok {
+				t.Fatal("claimed a route added by another process")
+			}
+		})
 	}
 }
 

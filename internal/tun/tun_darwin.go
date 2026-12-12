@@ -136,10 +136,11 @@ func Cleanup() error {
 // default anyway.
 func removeStaleScoped() {
 	for _, family := range []string{"inet", "inet6"} {
-		iface, gw, err := uplink(family, "")
-		if err != nil {
-			continue // no uplink: nothing is scoped to it anyway
+		primary, err := uplink(family, "")
+		if err != nil || primary.Scoped {
+			continue
 		}
+		iface, gw := primary.Iface, primary.Addr
 		have, err := scopedDefaults(family, iface)
 		if err != nil {
 			warn("can't check the routes scoped to %s: %v", iface, err)
@@ -205,22 +206,24 @@ func Sync(o Options) error {
 // and trusts what it verified. A mismatched scoped route on the primary
 // interface can only be a leftover — macOS scopes secondary interfaces'
 // own routes, never the primary one's — and it breaks every bound socket
-// until it's gone. A matching one is adopted and removed at Down: it's
-// either a crashed run's leftover with an unchanged gateway, or another
-// VPN's — indistinguishable, but routed identically to the system-wide
-// default, so deleting it changes nothing. (Cleanup, with no run to take
-// over for, leaves matching routes alone; see removeStaleScoped.)
+// until it's gone. A matching route may belong to another VPN. Only
+// remove it at Down if we added it ourselves.
 func syncScoped(name string) error {
 	mu.Lock()
 	defer mu.Unlock()
 	for _, family := range []string{"inet", "inet6"} {
-		iface, gw, err := uplink(family, name)
+		primary, err := uplink(family, name)
 		if err != nil {
 			if family == "inet6" {
 				continue // no IPv6 uplink: nothing to bypass
 			}
 			return err
 		}
+		if primary.Scoped {
+			delete(added, family)
+			continue
+		}
+		iface, gw := primary.Iface, primary.Addr
 		want := scopedDefault{iface, gw}
 		// A different interface than last time (Wi-Fi <-> Ethernet): take
 		// ours off it.
@@ -239,18 +242,30 @@ func syncScoped(name string) error {
 			// never verified.
 			return fmt.Errorf("can't read the routes scoped to %s: %w", iface, err)
 		}
-		if !slices.Contains(stale, gw) {
-			for _, other := range stale {
-				_ = run("route", scopedDefault{iface, other}.args("delete", family)...)
+		if slices.Contains(stale, gw) {
+			if added[family] != want {
+				delete(added, family)
 			}
-			switch err := run("route", want.args("add", family)...); {
-			case err == nil:
-			case strings.Contains(err.Error(), "File exists"):
-				// Added between the netstat and now (or netstat failed);
-				// the next Sync verifies it.
-			default:
+			continue
+		}
+		delete(added, family)
+		for _, other := range stale {
+			_ = run("route", scopedDefault{iface, other}.args("delete", family)...)
+		}
+		if err := run("route", want.args("add", family)...); err != nil {
+			if !strings.Contains(err.Error(), "File exists") {
 				return fmt.Errorf("can't add a default route scoped to %s: %w", iface, err)
 			}
+			// A concurrent add is safe only if it supplied the required
+			// network route. Don't start capture on an unverified uplink.
+			have, readErr := scopedDefaults(family, iface)
+			if readErr != nil {
+				return fmt.Errorf("can't verify the default route scoped to %s: %w", iface, readErr)
+			}
+			if !slices.Contains(have, gw) {
+				return fmt.Errorf("no %s default route scoped to %s via %s: %w", family, iface, gw, err)
+			}
+			continue
 		}
 		added[family] = want
 	}
@@ -272,13 +287,45 @@ func readBackup() (dnsBackup, bool) {
 }
 
 func syncDNS() error {
-	return errors.Join(syncPrimaryDNS(), syncSupplementalDNS())
+	return errors.Join(syncSupplementalDNS(), syncPrimaryDNS())
+}
+
+// Tailscale reads the physical service's DNS servers as its upstreams
+// and contacts them on that interface, where DNSServer is unreachable.
+// Look for MagicDNS on a tunnel, not a manually configured Wi-Fi entry.
+func hasMagicDNS(resolvers string) bool {
+	var magic, tunnel bool
+	for _, line := range strings.Split(resolvers, "\n") {
+		key, value, _ := strings.Cut(line, ":")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		switch {
+		case strings.HasPrefix(key, "resolver #"):
+			magic, tunnel = false, false
+		case strings.HasPrefix(key, "nameserver["):
+			if value == "100.100.100.100" || value == "fd7a:115c:a1e0::53" {
+				magic = true
+			}
+		case key == "if_index":
+			tunnel = strings.Contains(value, "(utun")
+		}
+		if magic && tunnel {
+			return true
+		}
+	}
+	return false
 }
 
 // syncPrimaryDNS points the primary service's DNS at DNSServer, following changes
-// of the primary service, and saves what it replaces.
+// of the primary service. With MagicDNS, use only the supplemental resolver.
 func syncPrimaryDNS() error {
-	primary := primaryService()
+	resolvers, err := output("scutil", "--dns")
+	if err != nil {
+		return fmt.Errorf("checking macOS resolvers: %w", err)
+	}
+	primary := ""
+	if !hasMagicDNS(resolvers) {
+		primary = primaryService()
+	}
 	b, saved := readBackup()
 	if saved && b.Service != primary {
 		if _, err := scutil(restoreDNSScript(b)); err != nil {
@@ -298,7 +345,7 @@ func syncPrimaryDNS() error {
 	if _, err := scutil(backupScript(dnsBackup{Service: primary, HadKey: hadKey, Servers: cur["ServerAddresses"]})); err != nil {
 		return err
 	}
-	_, err := scutil(applyDNSScript(primary))
+	_, err = scutil(applyDNSScript(primary))
 	return err
 }
 

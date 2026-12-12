@@ -196,7 +196,7 @@ var warn = func(format string, args ...any) {
 
 // hasIPv6 reports whether there's an IPv6 default route to leak through.
 var hasIPv6 = func(exclude string) bool {
-	_, _, err := netif.Uplink("inet6", exclude)
+	_, err := netif.Uplink("inet6", exclude)
 	return err == nil
 }
 
