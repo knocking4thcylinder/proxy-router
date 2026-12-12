@@ -186,9 +186,32 @@ func TestPickerWindow(t *testing.T) {
 	if v.search.Text != "" || w.Canvas().Focused() != v.search {
 		t.Fatal("Escape from list with query should clear search and focus it")
 	}
+	// Highlight a lower row, focus search, narrow to 1 match, then Tab back and Return.
+	st, err := config.LoadState(p.t.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Subscriptions = []*config.Subscription{{
+		Name:    "Two",
+		Servers: []*share.Server{{Name: "🌐 Авто | Gemini", Address: "127.0.0.1", Port: 8080}},
+	}}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	v.search.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
+	v.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
+	w.Canvas().Focus(v.search)
+	v.search.SetText("авто")
+	w.Canvas().Focus(v.list)
+	v.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if p.page != "home" {
+		t.Fatalf("Return after Tab back to filtered list should select row 0 and go home, got %q", p.page)
+	}
+	p.show("servers")
+	v = p.picker
 	v.search.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
 	if p.page != "home" {
-		t.Fatalf("second Escape should go home, got %q", p.page)
+		t.Fatalf("Escape should go home, got %q", p.page)
 	}
 
 	// Long status + detail + >2 groups + empty search must still fit within panelWidth.
@@ -234,5 +257,24 @@ func TestPanelToggleAuto(t *testing.T) {
 	state, err = config.LoadState(p.t.dir)
 	if err != nil || state.Selected == nil || state.Selected.Auto {
 		t.Fatalf("toggleAuto(false) = %+v, %v", state.Selected, err)
+	}
+}
+
+func TestConfigErrorTarget(t *testing.T) {
+	dir := "/tmp/pr-cfg"
+	for _, tc := range []struct {
+		err      string
+		action   string
+		target   string
+		isFolder bool
+	}{
+		{"config.yaml: bad field", "Edit config", filepath.Join(dir, "config.yaml"), false},
+		{"state.json: unexpected EOF", "Edit state", filepath.Join(dir, "state.json"), false},
+		{"permission denied", "Open folder", dir, true},
+	} {
+		action, target, isFolder := configErrorTarget(dir, tc.err)
+		if action != tc.action || target != tc.target || isFolder != tc.isFolder {
+			t.Fatalf("configErrorTarget(%q) = (%q, %q, %v), want (%q, %q, %v)", tc.err, action, target, isFolder, tc.action, tc.target, tc.isFolder)
+		}
 	}
 }

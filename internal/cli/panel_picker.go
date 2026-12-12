@@ -151,11 +151,7 @@ func (v *serverPicker) reset() {
 	v.p.order = nil
 	v.update(v.model)
 	v.list.ScrollToOffset(0)
-	if v.p.win != nil && v.p.win.Canvas().Focused() == v.list && len(v.rows) > 0 {
-		v.list.Highlight(0)
-	} else {
-		v.list.highlighted = 0
-	}
+	v.list.Highlight(0)
 }
 
 func (v *serverPicker) update(m trayModel) {

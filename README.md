@@ -280,14 +280,15 @@ goes to `~/.config/proxy-router/tray.log` (`--foreground` keeps it attached
 instead, for debugging).
 
 The Relay icon has a slash when disconnected, a dashed ring when starting
-or waiting for the network, and a badge when something needs attention.
-Hover over it to see the status and server.
+or waiting for the network, and a badge when the configuration or service
+status cannot be read. Hover over it to see the status and server.
 
 ### Control panel
 
 Open the panel from the tray. The round button connects or disconnects.
 Use **Proxy** or **All traffic** to change mode. The settings button opens
-auto-switch controls, proxy addresses, the log and the configuration folder.
+auto-switch controls, proxy addresses, login autostart, configuration files
+and the log.
 
 Click the server card to open **Servers**. Expand a country to choose an
 individual server. **No country** stays at the top for entries without a

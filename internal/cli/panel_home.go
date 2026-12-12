@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
+	"strings"
 )
 
 func uptime(start time.Time) string {
@@ -49,6 +50,17 @@ func (p *panel) backHeader(title string) fyne.CanvasObject {
 	return container.NewHBox(newTap(pad(9, 9, 10, 12, imageOf(theme.NavigateBackIcon(), 20)), func() { p.show("home") }), txt(title, 17, pText, true, false))
 }
 
+func configErrorTarget(dir, errMsg string) (action, path string, isFolder bool) {
+	switch {
+	case strings.Contains(errMsg, "state.json"):
+		return "Edit state", filepath.Join(dir, "state.json"), false
+	case strings.Contains(errMsg, "config.yaml"):
+		return "Edit config", filepath.Join(dir, "config.yaml"), false
+	default:
+		return "Open folder", dir, true
+	}
+}
+
 func (p *panel) home(m trayModel, st runStatus, live bool) fyne.CanvasObject {
 	status, detail, accent := "Disconnected", "", pMute
 	switch {
@@ -67,8 +79,9 @@ func (p *panel) home(m trayModel, st runStatus, live bool) fyne.CanvasObject {
 	if m.connected {
 		action = "Disconnect"
 	}
+	errAction, errTarget, errIsFolder := configErrorTarget(p.t.dir, m.configErr)
 	if m.configErr != "" && !m.connected {
-		action = "Edit config"
+		action = errAction
 	}
 	if m.foreground {
 		action = "In terminal"
@@ -93,7 +106,11 @@ func (p *panel) home(m trayModel, st runStatus, live bool) fyne.CanvasObject {
 		case m.connected:
 			p.t.run("Disconnecting…", m.needRoot, "stop")
 		case m.configErr != "":
-			openText(filepath.Join(p.t.dir, "config.yaml"))
+			if errIsFolder {
+				openFolder(errTarget)
+			} else {
+				openText(errTarget)
+			}
 		default:
 			p.t.run("Connecting…", m.needRoot, "start", modeFlag(m.tun))
 		}
