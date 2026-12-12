@@ -591,6 +591,16 @@ including for the first minute after starting, before the first health
 check. proxy-router falls back to the first member server instead and
 never leaks.
 
+When a connection through the selected provider pool fails to open, resets,
+or stalls during a TLS handshake or record, proxy-router asks Xray to
+recheck the pool, including members that failed at startup. It starts at
+most one extra round every 10 seconds. New connections use the updated
+results. Existing connections are not replayed.
+
+Provider probe intervals longer than 30 seconds are capped at 30 seconds
+unless you set `pool_probe.interval` yourself. Xray spreads probes over
+time, so the interval is an average, not a failover deadline.
+
 **Your own pools,** in the rules file:
 
 ```yaml
