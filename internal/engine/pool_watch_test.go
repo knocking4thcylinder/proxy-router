@@ -64,14 +64,14 @@ func TestPoolResetOnFirstWrite(t *testing.T) {
 
 func TestPoolWatchFiltersAndCoalesces(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var calls int
+		var calls atomic.Int32
 		release := make(chan struct{})
 		members := []string{"proxy~a", "proxy~b"}
 		pool := &poolWatch{members: members, check: func(tags []string) {
 			if !slices.Equal(tags, members) {
 				t.Errorf("rechecked %v", tags)
 			}
-			calls++
+			calls.Add(1)
 			<-release
 		}}
 		w := &Watcher{tag: "proxy", pool: pool}
@@ -104,11 +104,11 @@ func TestPoolWatchFiltersAndCoalesces(t *testing.T) {
 		if _, err := conn.Write(record(22, 90)); err != nil {
 			t.Fatal(err)
 		}
-		want := func(n int) {
+		want := func(n int32) {
 			t.Helper()
 			synctest.Wait()
-			if calls != n {
-				t.Fatalf("got %d rechecks, want %d", calls, n)
+			if got := calls.Load(); got != n {
+				t.Fatalf("got %d rechecks, want %d", got, n)
 			}
 		}
 		want(0)
