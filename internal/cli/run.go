@@ -421,18 +421,6 @@ func run(ctx context.Context, o runOptions) error {
 		fmt.Fprintln(os.Stderr, "note:", n)
 	}
 
-	// The main instance restarts on every config change; in TUN mode a
-	// separate front instance owns the TUN device and the routes for the
-	// whole run (Xray can't hand a TUN device over between instances).
-	start := func(xc map[string]any) (*core.Instance, error) {
-		return engine.Start(xc)
-	}
-	stop := func(inst *core.Instance) {
-		if inst != nil {
-			inst.Close()
-		}
-	}
-
 	// The front must start before the main instance: Xray keeps the DNS
 	// client and outbound manager in process-wide globals, and the instance
 	// created last owns them. They have to be the main instance's (its DNS
@@ -456,6 +444,23 @@ func run(ctx context.Context, o runOptions) error {
 	// restart.
 	watch := engine.WatchOutbound("proxy")
 	defer watch.Stop()
+
+	// The main instance restarts on every config change; in TUN mode a
+	// separate front instance owns the TUN device and the routes for the
+	// whole run (Xray can't hand a TUN device over between instances).
+	start := func(xc map[string]any) (*core.Instance, error) {
+		inst, err := engine.Start(xc)
+		if err == nil {
+			watch.WatchPool(inst)
+		}
+		return inst, err
+	}
+	stop := func(inst *core.Instance) {
+		if inst != nil {
+			watch.WatchPool(nil)
+			inst.Close()
+		}
+	}
 
 	raw, _ := json.Marshal(xc)
 	release()

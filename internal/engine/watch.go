@@ -8,12 +8,16 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/extension"
+	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/transport/internet"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/share"
@@ -62,6 +66,9 @@ type Watcher struct {
 	// gen changes whenever watching starts or stops: connections opened
 	// before then belong to another instance, or to another server.
 	gen int
+	// Pool checks belong to the running instance, independently of
+	// auto-switching between standalone servers.
+	pool *poolWatch
 }
 
 var (
@@ -114,12 +121,49 @@ func (w *Watcher) restartLocked() {
 	}
 }
 
-// current returns the generation and stall time to watch a new connection
-// with, ok false when not watching.
-func (w *Watcher) current() (gen int, stall time.Duration, ok bool) {
+type poolWatch struct {
+	members []string
+	check   func([]string)
+	running bool
+	next    time.Time
+}
+
+// WatchPool attaches the selected provider pool to the running instance.
+// Pass nil before closing it. A member can pass the initial probe and
+// stall seconds later, long before the next scheduled check.
+func (w *Watcher) WatchPool(inst *core.Instance) {
+	var pool *poolWatch
+	if inst != nil {
+		observer, ok := inst.GetFeature(extension.ObservatoryType()).(extension.BurstObservatory)
+		selector, selectable := inst.GetFeature(outbound.ManagerType()).(outbound.HandlerSelector)
+		if ok && selectable {
+			members := selector.Select([]string{share.MemberTag(w.tag, "")})
+			if len(members) > 1 {
+				pool = &poolWatch{members: members, check: observer.Check}
+			}
+		}
+	}
+	w.mu.Lock()
+	w.pool = pool
+	w.mu.Unlock()
+}
+
+// Recheck the alternatives too: they may all have been unreachable at
+// startup. Coalesce concurrent failures and bound the extra probe rate.
+func (w *Watcher) recheck(pool *poolWatch) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.gen, w.stall, w.on
+	if w.pool != pool || pool.running || time.Now().Before(pool.next) {
+		return
+	}
+	pool.running = true
+	pool.next = time.Now().Add(10 * time.Second)
+	go func() {
+		pool.check(pool.members)
+		w.mu.Lock()
+		pool.running = false
+		w.mu.Unlock()
+	}()
 }
 
 func (w *Watcher) report(gen int, t Trouble) {
@@ -134,15 +178,29 @@ func (w *Watcher) report(gen int, t Trouble) {
 	}
 }
 
-// watches reports whether a connection dialed with ctx is for the watched
-// outbound, directly or as the first hop of a chain (dialerProxy, fragment).
-func (w *Watcher) watches(ctx context.Context) bool {
+// monitor captures the instance at dial time. Only client traffic can
+// trigger a pool recheck: Xray's own tagged probes have no client inbound.
+func (w *Watcher) monitor(ctx context.Context) (time.Duration, func(Trouble)) {
+	w.mu.Lock()
+	gen, stall, on, pool := w.gen, w.stall, w.on, w.pool
+	w.mu.Unlock()
+	if !on && pool == nil {
+		return 0, nil
+	}
 	for _, ob := range session.OutboundsFromContext(ctx) {
-		if ob.Tag == w.tag {
-			return true
+		if on && ob.Tag == w.tag {
+			return stall, func(t Trouble) { w.report(gen, t) }
+		}
+		if pool != nil && slices.Contains(pool.members, ob.Tag) {
+			if in := session.InboundFromContext(ctx); in != nil {
+				switch in.Tag {
+				case "socks", "http", "tun":
+					return 5 * time.Second, func(Trouble) { w.recheck(pool) }
+				}
+			}
 		}
 	}
-	return false
+	return 0, nil
 }
 
 // Coverage is how much of a server's trouble the Watcher can see.
@@ -160,8 +218,8 @@ const (
 	Watched
 )
 
-// WatchCoverage says how much of s's trouble the Watcher can see. Pools
-// aren't watched at all.
+// WatchCoverage says how much of s's trouble the Watcher can see. Pool
+// members are handled separately by WatchPool.
 func WatchCoverage(s *share.Server) Coverage {
 	if s.Pool != nil {
 		return Unwatched
@@ -205,11 +263,10 @@ type watchDialer struct {
 }
 
 func (d *watchDialer) Dial(ctx context.Context, src xnet.Address, dest xnet.Destination, sockopt *internet.SocketConfig) (net.Conn, error) {
-	gen, stall, on := d.w.current()
-	if !on || !d.w.watches(ctx) {
+	stall, report := d.w.monitor(ctx)
+	if report == nil {
 		return d.base.Dial(ctx, src, dest, sockopt)
 	}
-	report := func(t Trouble) { d.w.report(gen, t) }
 	conn, err := d.base.Dial(ctx, src, dest, sockopt)
 	switch {
 	case err != nil:

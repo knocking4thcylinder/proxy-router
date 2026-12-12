@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/share"
@@ -455,6 +456,12 @@ func poolProbe(pp config.PoolProbe, provider []map[string]any) map[string]any {
 	if len(provider) > 0 {
 		// Cleaned again for pools saved by older versions.
 		probe = share.SanitizeProbe(provider[0])
+		// A provider can request an hour between observations. Keep the
+		// normal 30s cadence as a backstop for silent failures that the
+		// socket watcher cannot see. An explicit local interval wins below.
+		if interval, _ := time.ParseDuration(probe["interval"].(string)); interval > 30*time.Second {
+			probe["interval"] = "30s"
+		}
 	}
 	if pp.URL != "" {
 		probe = map[string]any{"destination": pp.URL, "interval": "30s", "sampling": 2, "timeout": "8s"}
