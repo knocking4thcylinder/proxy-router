@@ -100,6 +100,21 @@ podman build -f Containerfile.arch \
 That binary is linked against the Arch image's glibc, so use the default
 `Dockerfile` if it also has to run on an older distribution.
 
+### Build or run with Nix
+
+With flakes enabled:
+
+```sh
+nix build                          # builds ./result/bin/proxy-router (panel included)
+nix build .#proxy-router-headless  # CLI-only build (CGO_ENABLED=0)
+nix build .#proxy-router-nightly   # nightly update channel build
+nix run . -- --version             # run directly from the flake
+nix develop                        # development shell with Go, gopls, and GUI headers
+```
+
+Without flakes, `nix-build` builds the default package and `nix-shell` opens
+the development shell.
+
 ### Install a release
 
 Linux (amd64 / arm64) and macOS arm64:

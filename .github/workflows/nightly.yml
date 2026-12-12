@@ -94,7 +94,7 @@ jobs:
           PREVIOUS: ${{ needs.version.outputs.previous }}
         run: |
           {
-            echo "Nightly build of \`master\` at [\`${GITHUB_SHA::7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})."
+            echo "Nightly build of \`${GITHUB_REF_NAME:-master}\` at [\`${GITHUB_SHA::7}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})."
             echo
             echo "Version: \`${VERSION}\`"
             echo
