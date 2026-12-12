@@ -200,13 +200,23 @@ pool_probe:
 func TestTUNAnswersDNSItself(t *testing.T) {
 	cfg, _ := config.Load(t.TempDir())
 	st := testState(t)
-	xc, _, err := Build(Plan{Config: cfg, Rules: writeRules(t, "default: proxy\n"), State: st, TUNListen: "127.0.0.1:10807", TUNAccount: NewAccount()})
+	xc, _, err := Build(Plan{Config: cfg, Rules: writeRules(t, "default: proxy\n"), State: st, Interface: "en0", TUNListen: "127.0.0.1:10807", TUNAccount: NewAccount()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rules := xc["routing"].(map[string]any)["rules"].([]map[string]any)
 	if rules[0]["outboundTag"] != "direct" || rules[1]["outboundTag"] != "dns-out" || rules[1]["port"] != "53" {
 		t.Fatalf("server-name lookups, then DNS from the TUN, must come first: %v / %v", rules[0], rules[1])
+	}
+	bindings := map[string]string{}
+	for _, outbound := range xc["outbounds"].([]map[string]any) {
+		stream, _ := outbound["streamSettings"].(map[string]any)
+		socket, _ := stream["sockopt"].(map[string]any)
+		iface, _ := socket["interface"].(string)
+		bindings[outbound["tag"].(string)] = iface
+	}
+	if bindings["direct"] != "en0" || bindings["proxy"] != "en0" || bindings["system"] != "" {
+		t.Fatalf("DNS bootstrap and transport must use the uplink, not system-route traffic: %v", bindings)
 	}
 	servers := fmt.Sprint(xc["dns"].(map[string]any)["servers"])
 	// Without a resolver the server address stays a hostname: it must be

@@ -680,11 +680,13 @@ System DNS is pointed into the TUN, where proxy-router answers it:
 - **Linux without it** (a static `/etc/resolv.conf`): the kill switch
   redirects DNS bound for a local resolver into the TUN. With the kill
   switch off, proxy-router warns that those queries leak.
-- **macOS:** proxy-router sets the primary service's DNS and registers a
-  catch-all resolver for public names in the dynamic store. More specific
-  DNS zones, including Tailscale MagicDNS, keep their own resolvers and
-  search domains. On exit, proxy-router removes its resolver and restores
-  the primary service's DNS.
+- **macOS:** proxy-router registers a catch-all resolver for public names in
+  the dynamic store. More specific zones keep their own resolvers and search
+  domains. It also sets the primary service's DNS unless Tailscale MagicDNS
+  is active on a tunnel. Tailscale uses the physical service's DNS servers
+  as upstreams and cannot reach the TUN resolver over Wi-Fi or Ethernet.
+  On exit, proxy-router removes its resolver and restores any DNS settings
+  it changed.
 
 The resolver address is `198.18.0.53`, which only exists inside the TUN.
 

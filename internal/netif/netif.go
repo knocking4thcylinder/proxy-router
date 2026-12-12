@@ -68,12 +68,8 @@ func pick(routes []Route) Detection {
 
 // physical returns the first real uplink among routes, skipping exclude.
 func physical(routes []Route, exclude string) string {
-	for _, r := range routes {
-		if r.Gateway && r.Iface != exclude && !isTunnel(r.Iface) && !isVirtual(r.Iface) {
-			return r.Iface
-		}
-	}
-	return ""
+	selected, _ := uplink(routes, exclude)
+	return selected.Iface
 }
 
 // Physical returns the real uplink (e.g. en0) whether or not a VPN is in
@@ -83,24 +79,28 @@ func Physical(exclude string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if r, ok := uplink(routes, exclude); ok {
-		return r.Iface, nil
-	}
 	if p := physical(routes, exclude); p != "" {
 		return p, nil
 	}
 	return "", fmt.Errorf("no physical network interface with a default route")
 }
 
-// uplink returns the physical interface holding the system-wide (unscoped)
-// default route, and that route's gateway.
+// uplink prefers the system-wide default. When another VPN owns it,
+// interface-bound sockets can still use a scoped physical default.
 func uplink(routes []Route, exclude string) (Route, bool) {
+	var fallback Route
 	for _, r := range routes {
-		if !r.Scoped && r.Gateway && r.Iface != exclude && !isTunnel(r.Iface) && !isVirtual(r.Iface) {
+		if !r.Gateway || r.Iface == exclude || isTunnel(r.Iface) || isVirtual(r.Iface) {
+			continue
+		}
+		if !r.Scoped {
 			return r, true
 		}
+		if fallback.Iface == "" {
+			fallback = r
+		}
 	}
-	return Route{}, false
+	return fallback, fallback.Iface != ""
 }
 
 // parseNetstat reads default routes from BSD `netstat -rn` output.
@@ -114,6 +114,11 @@ func parseNetstat(out string) []Route {
 		gateway, flags, iface := f[1], f[2], f[3]
 		switch f[0] {
 		case "default":
+			// Darwin also prints "default" for a scoped host route to
+			// 0.0.0.0 (UGHSbI). It cannot carry traffic to other hosts.
+			if strings.ContainsAny(flags, "Hb") {
+				continue
+			}
 			routes = append(routes, Route{
 				Iface:   iface,
 				Gateway: strings.Contains(flags, "G") && !strings.HasPrefix(gateway, "link#"),
@@ -156,18 +161,17 @@ func defaultRoutes() ([]Route, error) {
 	return familyRoutes("inet")
 }
 
-// Uplink returns the physical interface with the system-wide default route
-// for family ("inet" or "inet6") and its gateway, skipping exclude.
-func Uplink(family, exclude string) (iface, gateway string, err error) {
+// Uplink returns the physical default for bound sockets, skipping exclude.
+func Uplink(family, exclude string) (Route, error) {
 	routes, err := familyRoutes(family)
 	if err != nil {
-		return "", "", err
+		return Route{}, err
 	}
 	r, ok := uplink(routes, exclude)
 	if !ok {
-		return "", "", fmt.Errorf("no %s default route", family)
+		return Route{}, fmt.Errorf("no %s default route", family)
 	}
-	return r.Iface, r.Addr, nil
+	return r, nil
 }
 
 // ScopedDefaults lists the gateways of the default routes scoped to iface
