@@ -188,6 +188,9 @@ func TestPanelSeedsFullScanFromPingCache(t *testing.T) {
 			if p.testDone != nil {
 				t.Fatal("the seeded scan should serve the pick without starting a test")
 			}
+			if _, ok := p.results[pingKey(entries[1].Group, entries[1].Server.Name)]; ok == tc.replace {
+				t.Fatal("picker results must only show matching cached entries")
+			}
 			// pick() still reports a replaced server as uncovered.
 			if _, _, covered := p.fullScan.pick(entries); covered == tc.replace {
 				t.Fatalf("covered = %v, want %v", covered, !tc.replace)
@@ -262,7 +265,7 @@ type panelFastestOutcome struct {
 func startPanelFastest(p *panel) <-chan panelFastestOutcome {
 	done := make(chan panelFastestOutcome, 1)
 	go func() {
-		best, err := p.useFastest()
+		best, err := p.useMatching(nil, "")
 		outcome := panelFastestOutcome{err: err}
 		if best.Entry.Server != nil {
 			outcome.name = best.Entry.Server.Name

@@ -279,11 +279,34 @@ terminal back; the icon stays after you close the terminal. Its output
 goes to `~/.config/proxy-router/tray.log` (`--foreground` keeps it attached
 instead, for debugging).
 
-The icon changes shape as well as color, so the monochrome macOS one
-reads too: a filled disc while connected, a dashed ring while starting or
-waiting for the network, the bare glyph (grey disc on Linux) when
-disconnected, and a red badge when the config is broken. Hovering it shows
-the status and server. Its menu, top to bottom:
+The Relay icon has a slash when disconnected, a dashed ring when starting
+or waiting for the network, and a badge when something needs attention.
+Hover over it to see the status and server.
+
+### Control panel
+
+Open the panel from the tray. The round button connects or disconnects.
+Use **Proxy** or **All traffic** to change mode. The settings button opens
+auto-switch controls, proxy addresses, the log and the configuration folder.
+
+Click the server card to open **Servers**. Expand a country to choose an
+individual server. **No country** stays at the top for entries without a
+leading country flag. Click **Countries** to switch to a flat list, or type
+to search names, countries and subscriptions. Press Enter to select a
+unique match. The subscription tabs narrow the results.
+
+Star a server to keep it in **Saved**. **Recent** shows the last 20 distinct
+servers chosen in the panel. The panel saves these lists by subscription
+and server name in `panel-servers.json` in the configuration directory.
+Click the selected server in the footer to jump to it.
+
+Choosing a specific entry (including one named “Авто”) turns off
+proxy-router's auto-switching. **Fastest** chooses among the filtered results
+and enables auto-switching. A subscription tab also limits later failover
+to that subscription. Search terms, saved lists and recent history only
+affect the initial pick. Expanding a country only reveals its servers.
+
+### Tray menu
 
 - **Status**: connected or not, and in which mode. Anything that needs
   you gets a ⚠ line right under it (a config error, a failed action, or
@@ -428,10 +451,10 @@ comparable candidates it prefers a single server to a pool.
 
 Use `proxy-router use --fastest --exhaustive` to wait for every candidate
 instead of giving up. Both modes accept `-g` to limit testing to one group.
-The panel's **Fastest Available** buttons use results from the current scan
+The panel's **Fastest** button uses results from the current scan
 or a recent completed scan. The server list continues filling in after a
 quick pick. To include every server, let the panel scan finish and then
-click **Fastest Available**.
+click **Fastest**.
 
 `ping` (and `use --fastest`) always connect to servers directly. In TUN
 mode they go around the TUN, past the kill switch, instead of through the
