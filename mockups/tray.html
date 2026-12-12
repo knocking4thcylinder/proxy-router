@@ -18,7 +18,7 @@ footer{gap:10px;font-size:12px}footer button{gap:5px;padding:4px 0}footer svg{wi
 <main></main>
 <script>
 const paths={gear:'M4 7h10m4 0h3M3 17h3m4 0h11M18 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M10 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',bolt:'M14 2 4 14h7l-1 8 10-12h-7z',right:'m9 6 6 6-6 6',copy:'M9 9h11v12H9zM5 15H3V3h11v2',check:'m4 12 5 5L20 6',power:'M12 2v9M6 5a9 9 0 1 0 12 0',back:'m14 5-7 7 7 7',log:'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4'}
-const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>',btn=(k,s,c='',title='')=>'<button data-k="'+k+'" class="'+c+'" title="'+title+'">'+s+'</button>',space='<span class="grow"></span>',line='<div class="sep"></div>',names=['Amsterdam','Frankfurt','Helsinki'],ping=[24,32,46]
+const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>',btn=(k,s,c='',title='')=>'<button type="button" data-k="'+k+'" class="'+c+'"'+(title?' title="'+title+'" aria-label="'+title+'"':'')+'>'+s+'</button>',space='<span class="grow"></span>',line='<div class="sep"></div>',names=['Amsterdam','Frankfurt','Helsinki'],ping=[24,32,46]
 function globe(){let dots=''
 for(let i=-80;i<=80;i+=5)for(let j=-90;j<=90;j+=5){let a=i*Math.PI/180,b=j*Math.PI/180,x=86+58*Math.sin(b)*Math.cos(a),y=64-58*Math.sin(a);dots+='<circle cx="'+x+'" cy="'+y+'" r=".95" opacity="'+(.16+.55*Math.cos(b))+'"/>'}
 return '<svg class="globe" viewBox="0 0 170 128"><g fill="var(--acc)" stroke="none" transform="rotate(24 86 64)">'+dots+'</g><path d="M38 80Q65 -9 132 49" stroke="var(--acc)"/><g fill="var(--acc)" stroke="none"><circle cx="38" cy="80" r="3"/><circle cx="132" cy="49" r="3"/></g></svg>'}
@@ -36,12 +36,16 @@ let html=[
 if(page)html='<div class="list">'+btn('back',icon('back')+({more:'Options',servers:'Servers',log:'Recent activity'}[page]),'back')+line+(page=='servers'?list+line+fast:page=='more'?row()+toggle+line+foot:'<p class="mono">10:18:02　Started in proxy mode</p><p class="mono">10:18:03　Connected to Amsterdam</p>')+'</div>'
 el.innerHTML='<h3><span>0'+(n+1)+'</span>'+title+'</h3><article class="'+type+(on?'':' off')+'">'+html+'</article>'
 }
-el.onclick=e=>{let k=e.target.closest('button')?.dataset.k;if(!k)return
+el.onclick=e=>{let b=e.target.closest('button');if(!b)return
+let k=b.dataset.k,prevPage=page
 if(k=='power')on=!on
 else if(k=='auto')auto=!auto
 else if(k=='tun'||k=='proxy')tun=k=='tun'
 else if(k=='copy'){msg='Copied';setTimeout(()=>{msg='';draw()},1000)}
 else if(k=='fast'||/^[0-2]$/.test(k)){auto=k=='fast';idx=auto?0:+k;page=''}
 else page=k=='back'?'':k
-draw()};draw()})
+draw()
+let target=el.querySelector('[data-k="'+k+'"]')||(k=='back'?el.querySelector('[data-k="'+prevPage+'"]'):el.querySelector('[data-k="back"]'))||el.querySelector('button')
+target?.focus({preventScroll:true})
+};draw()})
 </script>

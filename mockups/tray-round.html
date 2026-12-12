@@ -17,7 +17,7 @@ article.idle .power{background:var(--accent);color:var(--on);box-shadow:0 0 0 7p
 <main></main>
 <script>
 const servers=[['Amsterdam 01','nl','Personal',24],['Amsterdam 03','nl','Work',29],['Frankfurt 02','de','Work',32],['Helsinki 04','fi','Personal',46],['Amsterdam 02','nl','Personal',51],['Frankfurt 01','de','Personal',62]]
-const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({power:'M12 2v10M6 5a9 9 0 1 0 12 0',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',check:'m4 12 5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z'})[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(k,s,c='')=>'<button data-id="'+k+'" class="'+c+'">'+s+'</button>'
+const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({power:'M12 2v10M6 5a9 9 0 1 0 12 0',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',check:'m4 12 5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z'})[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(k,s,c='',label='')=>'<button type="button" data-id="'+k+'" class="'+c+'"'+(label?' aria-label="'+label+'" title="'+label+'"':'')+'>'+s+'</button>'
 for(let [v,title] of Object.entries({sky:'B1　Halo',night:'B2　Recent servers',sand:'B3　Compact',iris:'B4　Mode first'})){
 let section=document.createElement('section'),on=true,auto=false,tun=false,idx=1,picker=false,recent=[1,0,2]
 document.querySelector('main').append(section)
@@ -34,7 +34,7 @@ night:head.replace(/<time>.*<\/time>/,mode)+power+'<div class="row">'+(auto?'Aut
 sand:'<div class="hero">'+power+'<div><small><i></i>Proxy Router</small><strong>'+(on?'Connected':'Disconnected')+'</strong><time>'+(on?'01:42:18':'00:00:00')+'</time></div></div>'+row(idx,true)+mode+toggle,
 iris:'<header>'+mode+'</header>'+btn('power',icon('power')+(on?'Disconnect':'Connect')+'<time>'+(on?'01:42:18':'Offline')+'</time>','power')+'<div class="row"><i></i>'+(on?'Connected':'Disconnected')+(auto?' · Auto':'')+'</div>'+row(idx,true)
 }
-let html=picker?'<header>'+btn('back',icon('back'))+'Choose a server</header><input type="search" placeholder="Search server or subscription" aria-label="Search servers">'+btn('fast',icon('bolt')+'Fastest available'+gap+'<small>Auto-switch</small>','fast')+'<div class="results"></div>':home[v]
+let html=picker?'<header>'+btn('back',icon('back'),'','Back')+'Choose a server</header><input type="search" placeholder="Search server or subscription" aria-label="Search servers">'+btn('fast',icon('bolt')+'Fastest available'+gap+'<small>Auto-switch</small>','fast')+'<div class="results"></div>':home[v]
 section.innerHTML='<h3>'+title+'</h3><article class="'+(v=='night'?'dark':'light')+' '+v+(on?'':' idle')+(picker?' picker':'')+'">'+html+'</article>'
 if(picker){
 let input=section.querySelector('input')
@@ -48,7 +48,9 @@ else if(k==='auto')auto=!auto
 else if(k==='pick'||k==='back')picker=k==='pick'
 else if(k==='proxy'||k==='tun')tun=k==='tun'
 else{auto=k==='fast';idx=auto?0:+k;picker=false;recent=[idx,...recent.filter(i=>i!==idx)].slice(0,3)}
-draw()}
-section.onkeydown=e=>{if(picker&&e.key==='Escape'){picker=false;draw()}}
+draw()
+if(!picker)(section.querySelector('[data-id="'+k+'"]')||section.querySelector('[data-id="pick"]'))?.focus({preventScroll:true})
+}
+section.onkeydown=e=>{if(picker&&e.key==='Escape'){picker=false;draw();section.querySelector('[data-id="pick"]')?.focus({preventScroll:true})}}
 draw()}
 </script>

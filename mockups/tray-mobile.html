@@ -17,10 +17,10 @@ header{height:36px;font-weight:650;letter-spacing:-.2px}header button{height:40p
 time{white-space:nowrap}.chosen{gap:8px}.phone .chosen small{font-size:12px}.flag{flex-shrink:0}article{container-type:inline-size}
 @container(max-width:280px){.chosen{gap:6px;padding:0 8px}.server .grow{display:none}.server time{margin-left:auto}.phone .chosen small{font-size:11px}}
 </style>
-<main><nav></nav><div class="pair"><section><h3>Desktop tray</h3><div id="tray"></div><div class="demo"><h3>Preview both screens</h3><div class="flex"><button data-id="home">Home</button><button data-id="pick">Servers</button><button data-id="settings">Settings</button></div><p>Try the power button or choose a server. Both previews share the same sample connection.</p></div></section><section><h3>Mobile</h3><div id="mobile"></div></section></div></main>
+<main><nav></nav><div class="pair"><section><h3>Desktop tray</h3><div id="tray"></div><div class="demo"><h3>Preview both screens</h3><div class="flex"><button type="button" data-id="home">Home</button><button type="button" data-id="pick">Servers</button><button type="button" data-id="settings">Settings</button></div><p>Try the power button or choose a server. Both previews share the same sample connection.</p></div></section><section><h3>Mobile</h3><div id="mobile"></div></section></div></main>
 <script>
 const servers=[['Amsterdam 01','nl','Personal',24],['Amsterdam 03','nl','Work',29],['Frankfurt 02','de','Work',32],['Helsinki 04','fi','Personal',46],['Amsterdam 02','nl','Personal',51],['Frankfurt 01','de','Personal',62]]
-const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({power:'M12 2v10M6 5a9 9 0 1 0 12 0',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',check:'m4 12 5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z'})[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(k,s,c='')=>'<button data-id="'+k+'" class="'+c+'">'+s+'</button>'
+const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({power:'M12 2v10M6 5a9 9 0 1 0 12 0',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',check:'m4 12 5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z'})[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(k,s,c='')=>'<button type="button" data-id="'+k+'" class="'+c+'">'+s+'</button>'
 const logo='<svg class="logo" viewBox="0 0 22 22"><path d="M11 17.6V12.6C11 10.2 6.6 10.4 6.6 6M11 12.6C11 10.2 15.4 10.4 15.4 6M4.4 7.9L6.6 5.4L8.8 7.9M13.2 7.9L15.4 5.4L17.6 7.9"/></svg>'
 const settings='<svg viewBox="0 0 24 24"><path d="M3 7h10m5 0h3M3 17h3m5 0h10"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>'
 const status='<div class="system">9:41'+gap+'<svg viewBox="0 0 61 16"><path stroke-width="3" d="M2 12v-1m4 1V8m4 4V5m4 7V2"/><path stroke-width="2.5" d="M21 5q6-5 13 0M24 8q3-3 7 0m-4 3h1"/><rect x="40" y="3" width="18" height="10" rx="3" stroke-width="1"/><path d="M43 6h12v4H43zM60 7v2" fill="currentColor"/></svg></div>'
@@ -55,7 +55,7 @@ filter()
 document.oninput=e=>{query=e.target.value;filter()}
 document.onclick=e=>{
 let b=e.target.closest('button');if(!b)return
-let k=b.dataset.id,phone=b.closest('.phone')
+let k=b.dataset.id,phone=b.closest('.phone'),inNav=!!b.closest('nav'),inArticle=!!b.closest('article')
 if(['mint','blue','gold'].includes(k))theme=k
 else if(k==='power')on=!on
 else if(k==='auto')auto=!auto
@@ -64,6 +64,12 @@ else if(k==='fast'||/^\d+$/.test(k)){auto=k==='fast';idx=auto?0:+k;recent=[idx,.
 else{page=k;query=''}
 draw()
 if(k==='pick')document.querySelector(phone?'.phone input':'input').focus({preventScroll:true})
+else if(inNav)document.querySelector('nav [data-id="'+k+'"]')?.focus({preventScroll:true})
+else if(inArticle){
+let root=document.getElementById(phone?'mobile':'tray')
+let target=root.querySelector('[data-id="'+k+'"]')||root.querySelector('[data-id="settings"]')||root.querySelector('button')
+target?.focus({preventScroll:true})
+}
 }
 document.onkeydown=e=>{if(e.key==='Escape'){page='home';draw()}else if(e.key==='Enter'&&e.target.matches('input'))document.querySelector('.results button')?.click()}
 draw()

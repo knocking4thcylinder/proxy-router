@@ -10,7 +10,7 @@ button,header,.row,.mode{display:flex;align-items:center;gap:9px}button,input{fo
 <main></main>
 <script>
 const servers=[['Amsterdam 01','nl','Personal',24],['Amsterdam 03','nl','Work',29],['Frankfurt 02','de','Work',32],['Helsinki 04','fi','Personal',46],['Amsterdam 02','nl','Personal',51],['Frankfurt 01','de','Personal',62]]
-const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({power:'M12 2v10M6 5a9 9 0 1 0 12 0',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',check:'m4 12 5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z'})[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(k,s,c='')=>'<button data-id="'+k+'" class="'+c+'">'+s+'</button>'
+const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({power:'M12 2v10M6 5a9 9 0 1 0 12 0',next:'m9 5 7 7-7 7',back:'m15 5-7 7 7 7',check:'m4 12 5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z'})[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(k,s,c='',label='')=>'<button type="button" data-id="'+k+'" class="'+c+'"'+(label?' aria-label="'+label+'" title="'+label+'"':'')+'>'+s+'</button>'
 for(let dark of [true,false]){
 let section=document.createElement('section'),on=true,auto=false,tun=false,idx=1,picker=false,recent=[1,0,2]
 document.querySelector('main').append(section)
@@ -20,7 +20,7 @@ return btn(chosen?'pick':i,'<b class="flag '+flag+'"></b><span><strong>'+city+'<
 }
 function draw(){
 let head='<header><i></i>'+(on?'Connected':'Disconnected')+gap+'<time>'+(on?'01:42:18':'00:00:00')+'</time></header>',power=btn('power',icon('power')+(on?'Disconnect':'Connect'),'power'),mode='<div class="mode">'+btn('proxy','Proxy',tun?'':'active')+btn('tun','All traffic',tun?'active':'')+'</div>'
-let html=picker?'<header>'+btn('back',icon('back'))+'Choose a server</header><input type="search" placeholder="Search server or subscription" aria-label="Search servers">'+btn('fast',icon('bolt')+'Fastest available'+gap+'<small>Auto-switch</small>','fast')+'<div class="results"></div>':head+power+(dark?mode+'<div class="row">'+(auto?'Auto-switch on':'Recent servers')+gap+btn('pick','All servers'+icon('next'))+'</div>'+recent.map(i=>row(i)).join(''):row(idx,true)+mode+btn('auto','Auto-switch if unavailable<b class="'+(auto?'yes':'')+'"></b>','toggle'))
+let html=picker?'<header>'+btn('back',icon('back'),'','Back')+'Choose a server</header><input type="search" placeholder="Search server or subscription" aria-label="Search servers">'+btn('fast',icon('bolt')+'Fastest available'+gap+'<small>Auto-switch</small>','fast')+'<div class="results"></div>':head+power+(dark?mode+'<div class="row">'+(auto?'Auto-switch on':'Recent servers')+gap+btn('pick','All servers'+icon('next'))+'</div>'+recent.map(i=>row(i)).join(''):row(idx,true)+mode+btn('auto','Auto-switch if unavailable<b class="'+(auto?'yes':'')+'"></b>','toggle'))
 section.innerHTML='<h3>'+(dark?'A　Quick switch':'B　Power dial')+'</h3><article class="'+(dark?'dark':'light')+(on?'':' idle')+(picker?' picker':'')+'">'+html+'</article>'
 if(picker){
 let input=section.querySelector('input')
@@ -33,7 +33,9 @@ else if(k==='auto')auto=!auto
 else if(k==='pick'||k==='back')picker=k==='pick'
 else if(k==='proxy'||k==='tun')tun=k==='tun'
 else{auto=k==='fast';idx=auto?0:+k;picker=false;recent=[idx,...recent.filter(i=>i!==idx)].slice(0,3)}
-draw()}
-section.onkeydown=e=>{if(picker&&e.key==='Escape'){picker=false;draw()}}
+draw()
+if(!picker)(section.querySelector('[data-id="'+k+'"]')||section.querySelector('[data-id="pick"]'))?.focus({preventScroll:true})
+}
+section.onkeydown=e=>{if(picker&&e.key==='Escape'){picker=false;draw();section.querySelector('[data-id="pick"]')?.focus({preventScroll:true})}}
 draw()}
 </script>

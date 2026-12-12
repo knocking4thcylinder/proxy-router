@@ -11,7 +11,7 @@ footer{padding:9px 14px;background:#1e1e31;border-top:1px solid #ffffff15;min-he
 <main><section><h3 id="desktopTitle"></h3><article id="desktop"></article><p class="hint">Try <b>авто</b>, <b>Gemini</b> or <b>no country</b>. Choosing <b>Авто</b> selects that subscription entry. The separate <b>Fastest</b> button picks the lowest latency in the filtered list.</p></section><section><h3 id="mobileTitle"></h3><article id="mobile" class="phone"></article></section></main>
 <script>
 const paths={search:'M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0',back:'M14 5l-7 7 7 7',next:'M9 5l7 7-7 7',down:'M5 9l7 7 7-7',star:'M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5 1.2-7-5-5 7-1z',close:'M6 6l12 12M6 18L18 6',check:'M4 12l5 5L20 6',bolt:'M14 2 4 14h7l-1 8 10-12h-7z',power:'M12 2v10M6 5a9 9 0 1 0 12 0',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',globe:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3Q4 12 12 21Q20 12 12 3',list:'M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1'}
-const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(id,body,cls='',label='')=>'<button data-id="'+id+'" class="'+cls+'" '+(label?'aria-label="'+label+'" title="'+label+'"':'')+'>'+body+'</button>'
+const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>',gap='<span class="grow"></span>',btn=(id,body,cls='',label='',extra='')=>'<button type="button" data-id="'+id+'" class="'+cls+'" '+(label?'aria-label="'+label+'" title="'+label+'" ':'')+extra+'>'+body+'</button>'
 const system='<div class="system">9:41'+gap+'<svg viewBox="0 0 61 16"><path stroke-width="3" d="M2 12v-1m4 1V8m4 4V5m4 7V2"/><path stroke-width="2.5" d="M21 5q6-5 13 0M24 8q3-3 7 0m-4 3h1"/><rect x="40" y="3" width="18" height="10" rx="3" stroke-width="1"/><path d="M43 6h12v4H43zM60 7v2" fill="currentColor"/></svg></div>'
 const data=[
 ['Netherlands','NL','Amsterdam','AMS',18,10,21,'#be273e white #2954a3'],
@@ -81,15 +81,22 @@ el.querySelector('[data-id=clear]').hidden=!s.query
 el.querySelector('.tabs').innerHTML=['All','Atlas','ALL VPN'].map(n=>btn('sub-'+n,n+' <small>'+servers.filter(x=>n==='All'||x.sub===n).length+'</small>',s.sub===n?'active':'')).join('')
 el.querySelector('.tools').innerHTML=btn('all',icon(s.group?'globe':'list')+(s.group?'Countries':'List'),s.scope==='all'&&!q?'active':'','Toggle countries or flat list')+btn('saved',icon('star')+'Saved',s.scope==='saved'?'active':'')+btn('recent',icon('clock')+'<span class="recentlabel">Recent</span>',' '+(s.scope==='recent'?'active':''),'Recent servers')+gap+(s.scope==='recent'?'Recent':'<label>'+s.sort+icon('down')+'<select aria-label="Sort servers"><option '+(s.sort==='Latency'?'selected':'')+'>Latency</option><option '+(s.sort==='Name'?'selected':'')+'>Name</option></select></label>')
 let list=el.querySelector('.list'),offset=list.scrollTop
+let focusedEl=document.activeElement
+let focusId=focusedEl&&list.contains(focusedEl)?focusedEl.closest('[data-id]')?.dataset.id:null
+let focusIndex=focusId?[...list.querySelectorAll('button[data-id]')].findIndex(b=>b.dataset.id===focusId):-1
 if(grouped){
 let groups=[...new Set(rows.map(x=>x.code))].map(code=>rows.filter(x=>x.code===code))
 if(s.sort==='Name')groups.sort((a,b)=>a[0].country.localeCompare(b[0].country))
 groups.sort((a,b)=>Number(b[0].code==='none')-Number(a[0].code==='none'))
 list.innerHTML=groups.map(g=>{
 let x=g[0],open=s.open===x.code,best=g.reduce((a,b)=>a.ping<b.ping?a:b)
-return '<div class="block">'+btn('group-'+x.code,x.flag+'<span class="details"><strong>'+x.country+'</strong><small>'+g.length+' servers'+(g.includes(current)?' · Selected':'')+'</small></span>'+gap+lat(best).replace('>','>from ')+icon('next'),'country '+(open?'open':''))+(open?'<div class="nested">'+g.map(row).join('')+'</div>':'')+'</div>'}).join('')
+return '<div class="block">'+btn('group-'+x.code,x.flag+'<span class="details"><strong>'+x.country+'</strong><small>'+g.length+' servers'+(g.includes(current)?' · Selected':'')+'</small></span>'+gap+lat(best).replace('>','>from ')+icon('next'),'country '+(open?'open':''),'','aria-expanded="'+open+'"')+(open?'<div class="nested">'+g.map(row).join('')+'</div>':'')+'</div>'}).join('')
 }else list.innerHTML=rows.map(row).join('')||'<div class="empty">'+(q?'No servers match your search.':s.scope==='saved'?'Star a server to save it here.':'No recent servers here.')+btn('reset','Show all servers')+'</div>'
 list.scrollTop=top?0:offset
+if(focusId&&document.activeElement!==s.input){
+let btns=[...list.querySelectorAll('button[data-id]')];
+(list.querySelector('[data-id="'+focusId+'"]')||btns[Math.min(Math.max(focusIndex,0),btns.length-1)])?.focus({preventScroll:true})
+}
 el.querySelector('footer').innerHTML=btn('locate',current.flag+'<span class="details"><strong>'+current.name+'</strong><small>'+current.sub+' · '+(auto?'Auto-switch':'Selected')+'</small></span>','node','Show selected server')+(rows.length?btn('fast',icon('bolt')+'Fastest','action','Fastest in these results'):'')
 }
 function reset(s){s.query='';s.input.value='';s.scope='all';render(s,true)}

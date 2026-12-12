@@ -13,13 +13,14 @@ const mark=(name,w)=>size(icons[name][1],w)
 function display(){
 document.querySelectorAll('#grid button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.name===selected))
 document.querySelector('#label').textContent=selected+' in context'
-document.querySelector('.tabs').innerHTML=['Connected','Waiting','Off','Error'].map(s=>'<button aria-pressed="'+(s===state)+'">'+s+'</button>').join('')
+document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.state===state))
 let g=icons[selected][1].split('100 100">')[1].split('</svg>')[0]
 let glyph=state==='Connected'?g:state==='Off'?g+'<path d="M10 10L90 90" stroke="#090910" stroke-width="28"/><path d="M10 10L90 90" stroke="currentColor" stroke-linecap="round" stroke-width="10"/>':state==='Waiting'?'<circle cx="50" cy="50" r="44" stroke="currentColor" stroke-width="8" stroke-dasharray="15 8" fill="none"/><g transform="translate(21 21) scale(.58)">'+g+'</g>':'<g transform="scale(.79)">'+g+'</g><circle cx="78" cy="77" r="23" stroke="#090910" stroke-width="6" fill="currentColor"/><path stroke="#090910" stroke-width="8" d="M78 62v16m0 5v8"/>'
 let status='<svg width="21" height="21" viewBox="0 0 100 100">'+glyph+'</svg>'
 document.querySelector('.examples').innerHTML='<div class="context"><div class="bar">'+status+'<svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="white" stroke-width="2.2"><path d="M1 5Q9 -2 17 5M4 8Q9 3 14 8M7 11Q9 9 11 11M8 14h2"/></svg><svg width="23" height="13"><rect x="1" y="1" rx="3" width="19" height="11" stroke="#fff9" fill="none"/><rect x="3" y="3" rx="1" width="14" height="7" fill="white"/><path stroke="white" d="M22 5v3"/></svg>9:41</div><div class="brand">'+size(tile(selected,'brand'),28)+'Proxy Router<span>'+state+'</span></div></div><div class="context home"><div><svg width="56" height="56" style="background:linear-gradient(#58c5ff,#2164dc)"><path fill="#fff" d="M10 20Q10 16 15 16H24L28 20H42Q46 20 46 24V38Q46 41 42 41H14Q10 41 10 37Z"/></svg>Files</div><div>'+size(tile(selected,'app'),56)+'Proxy Router</div><div><svg width="56" height="56" style="background:#fbfaf8"><path fill="#ffba43" d="M0 0H56V16H0Z"/><path stroke="#c6c7cc" d="M0 26H56M0 36H56M0 46H56"/></svg>Notes</div></div>'
 }
-document.querySelector('#grid').innerHTML=Object.keys(icons).map((name,i)=>'<button data-name="'+name+'"><span class="num">0'+(i+1)+'</span>'+tile(name,'tile'+i)+'<b>'+name+'</b><div class="sizes">'+[24,20,16].map(w=>mark(name,w)).join('')+'</div></button>').join('')
-document.onclick=e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.name)selected=b.dataset.name;else state=b.textContent;display()}
+document.querySelector('.tabs').innerHTML=['Connected','Waiting','Off','Error'].map(s=>'<button type="button" data-state="'+s+'">'+s+'</button>').join('')
+document.querySelector('#grid').innerHTML=Object.keys(icons).map((name,i)=>'<button type="button" data-name="'+name+'"><span class="num">0'+(i+1)+'</span>'+tile(name,'tile'+i)+'<b>'+name+'</b><div class="sizes">'+[24,20,16].map(w=>mark(name,w)).join('')+'</div></button>').join('')
+document.onclick=e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.name)selected=b.dataset.name;else if(b.dataset.state)state=b.dataset.state;display()}
 display()
 </script>
