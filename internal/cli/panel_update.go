@@ -61,7 +61,7 @@ func (p *panel) checkRelease() {
 func (p *panel) updateRow(m trayModel) fyne.CanvasObject {
 	r := p.release
 	icon, ink := theme.ViewRefreshIcon(), theme.ColorNameDisabled
-	title, sub := "Check for updates", "Installed · "+version()
+	title, sub, action := "App updates", version(), "Check"
 	install := r.latest != "" && update.Compare(r.latest, version()) > 0
 	switch {
 	case m.busy:
@@ -69,25 +69,26 @@ func (p *panel) updateRow(m trayModel) fyne.CanvasObject {
 	case r.checking:
 		title = "Checking for updates…"
 	case install:
-		title, sub = "Install update", "Available · "+r.latest
+		title, sub, action = "Update available", r.latest, "Install"
 		icon, ink = theme.DownloadIcon(), theme.ColorNameHyperlink
 	case r.latest != "":
 		title = "Up to date"
 	case !r.checked.IsZero():
-		title = "Check failed · Retry"
+		title, action = "Check failed", "Retry"
 	}
 	if m.actionErr != "" {
 		sub = firstLine(m.actionErr)
 	}
-	return settingsRow(icon, ink, title, sub, panelChevron(), func() {
-		if m.busy || r.checking {
-			return
+	var run func()
+	if !m.busy && !r.checking {
+		run = func() {
+			if install {
+				p.t.manualUpdate(m.outdated)
+			} else {
+				p.checkRelease()
+			}
+			p.refresh()
 		}
-		if install {
-			p.t.manualUpdate(m.outdated)
-		} else {
-			p.checkRelease()
-		}
-		p.refresh()
-	})
+	}
+	return settingsAction(icon, ink, title, sub, action, run)
 }

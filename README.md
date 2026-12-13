@@ -222,11 +222,11 @@ proxy-router update --force   # reinstall, or downgrade
 
 On release builds with automatic updates enabled, opening **Settings**
 checks the installed build’s channel for a newer release. The panel caches
-the result for 15 minutes while it stays running. Select **Up to date** to
-check again, or **Check for updates** to check manually when automatic
-updates are disabled. The check only reads release information.
+the result for 15 minutes while it stays running. Select **Check** to refresh
+the result manually, even when automatic updates are disabled. The check
+only reads release information.
 
-Choose **Install update** when a newer release is available. The tray
+Choose **Install** when a newer release is available. The tray
 menu’s **Check for Updates** action checks and installs in one step.
 The installer asks for administrator approval if the TUN service needs updating and
 relaunches the tray after installation. Running services restart, which

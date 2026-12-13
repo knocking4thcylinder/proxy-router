@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 )
 
 func uptime(start time.Time) string {
@@ -203,17 +204,57 @@ func settingsSection(title string, rows ...fyne.CanvasObject) fyne.CanvasObject 
 	return container.NewVBox(gap(10), pad(0, 2, 6, 6, header), container.NewVBox(rows...))
 }
 
+type settingsButtonTheme struct{ panelTheme }
+
+func (t settingsButtonTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	switch name {
+	case theme.ColorNameButton:
+		return pSeg
+	case theme.ColorNameForeground:
+		return pAccInk
+	case theme.ColorNameDisabledButton:
+		return pCard
+	}
+	return t.panelTheme.Color(name, variant)
+}
+
+func (t settingsButtonTheme) Size(name fyne.ThemeSizeName) float32 {
+	switch name {
+	case theme.SizeNameText:
+		return 11.5
+	case theme.SizeNameInnerPadding:
+		return 4
+	case theme.SizeNameInputRadius:
+		return 7
+	}
+	return t.panelTheme.Size(name)
+}
+
+func settingsAction(icon fyne.Resource, ink fyne.ThemeColorName, title, sub, action string, f func()) fyne.CanvasObject {
+	btn := widget.NewButton(action, f)
+	if f == nil {
+		btn.Disable()
+	}
+	control := container.NewThemeOverride(btn, settingsButtonTheme{})
+	right := container.NewGridWrap(fyne.NewSize(62, 28).Max(control.MinSize()), control)
+	return settingsRow(icon, ink, title, sub, right, f)
+}
+
 func settingsRow(icon fyne.Resource, iconColor fyne.ThemeColorName, title, sub string, right fyne.CanvasObject, f func()) fyne.CanvasObject {
 	row := settingsContent(tintedIcon(icon, iconColor, 17), title, sub, right)
-	return newTap(pad(9, 9, 6, 6, row), f)
+	content := pad(9, 9, 6, 6, row)
+	if f == nil {
+		return content
+	}
+	return newTap(content, f)
 }
 
 func settingsContent(icon fyne.CanvasObject, title, sub string, right fyne.CanvasObject) fyne.CanvasObject {
 	const width = panelWidth - 2*(16+6)
-	top := container.NewHBox(icon, gap(7),
-		fitText(title, width-17-7-6-right.MinSize().Width, 13.5, pText, true),
-		layout.NewSpacer(), gap(6), right)
-	return container.NewVBox(top, gap(3), fitText(sub, width, 10.5, pMute, false))
+	textWidth := width - right.MinSize().Width - 8
+	top := container.NewHBox(icon, gap(7), fitText(title, textWidth-17-7, 13.5, pText, true))
+	left := container.NewVBox(top, gap(3), fitText(sub, textWidth, 10.5, pMute, false))
+	return container.NewHBox(left, gap(8), layout.NewSpacer(), container.NewCenter(right))
 }
 
 func (p *panel) copyProxyAddr(addr string) {
@@ -271,17 +312,15 @@ func (p *panel) settings(m trayModel) fyne.CanvasObject {
 
 	var sysRows []fyne.CanvasObject
 	if m.outdated && !m.foreground {
-		sysRows = append(sysRows, settingsRow(
-			theme.WarningIcon(), theme.ColorNameWarning,
-			"Update service", "Restart with this build",
-			panelChevron(),
-			func() {
-				if !m.busy {
-					p.t.run("Restarting…", m.needRoot || m.tun, "restart")
-					p.refresh()
-				}
-			},
-		))
+		var restart func()
+		if !m.busy {
+			restart = func() {
+				p.t.run("Restarting…", m.needRoot || m.tun, "restart")
+				p.refresh()
+			}
+		}
+		sysRows = append(sysRows, settingsAction(theme.WarningIcon(), theme.ColorNameWarning,
+			"Update service", "Restart with this build", "Restart", restart))
 	}
 	sysRows = append(sysRows,
 		settingsRow(
@@ -300,10 +339,9 @@ func (p *panel) settings(m trayModel) fyne.CanvasObject {
 				p.refresh()
 			},
 		),
-		settingsRow(
+		settingsAction(
 			theme.ListIcon(), theme.ColorNameDisabled,
-			"Routing rules", "Edit domain & IP rules",
-			panelChevron(),
+			"Routing rules", "Domain & IP rules", "Edit",
 			func() {
 				path := filepath.Join(p.t.dir, "routing.yaml")
 				if e, err := loadFromDir(p.t.dir); err == nil {
@@ -312,22 +350,19 @@ func (p *panel) settings(m trayModel) fyne.CanvasObject {
 				openText(path)
 			},
 		),
-		settingsRow(
+		settingsAction(
 			theme.DocumentIcon(), theme.ColorNameDisabled,
-			"Config file", "Edit config.yaml",
-			panelChevron(),
+			"Config file", "config.yaml", "Edit",
 			func() { openText(filepath.Join(p.t.dir, "config.yaml")) },
 		),
-		settingsRow(
+		settingsAction(
 			theme.FileTextIcon(), theme.ColorNameDisabled,
-			"Service log", "Open proxy-router.log",
-			panelChevron(),
+			"Service log", "proxy-router.log", "Open",
 			func() { openText(logPath(p.t.dir)) },
 		),
-		settingsRow(
+		settingsAction(
 			theme.FolderOpenIcon(), theme.ColorNameDisabled,
-			"Config folder", "Reveal configuration files",
-			panelChevron(),
+			"Config folder", "Configuration files", "Open",
 			func() { openFolder(p.t.dir) },
 		),
 		p.updateRow(m),
