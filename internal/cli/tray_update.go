@@ -7,12 +7,16 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
+	"fyne.io/systray"
 	"golang.org/x/sys/unix"
 )
 
@@ -102,8 +106,8 @@ func readUpdateStatus(cmd *exec.Cmd, report func(string)) (string, error) {
 }
 
 // Installation commits by atomic rename only after service updates succeed.
-// Re-exec the tray at its original path, keeping its PID and login manager.
-// The kernel closes the tray lock on exec. The new tray takes it at startup.
+// AppKit needs a new process for a new menu bar item. On Linux keep the
+// existing PID and login manager by replacing the process image in place.
 func (t *tray) watchExecutable(original os.FileInfo) {
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
@@ -116,10 +120,82 @@ func (t *tray) watchExecutable(original os.FileInfo) {
 		if err != nil {
 			continue
 		}
-		panelRequest(panelSocket(t.dir), "quit", nil)
-		err = unix.Exec(t.exe, []string{t.exe, "--dir", t.dir, "tray", "--foreground"}, os.Environ())
+		args := []string{"--dir", t.dir, "tray", "--foreground"}
+		if runtime.GOOS == "darwin" {
+			cmd := exec.Command(t.exe, append(args, "--tray-handoff")...)
+			err = startTrayReplacement(cmd, trayLock)
+		} else {
+			panelRequest(panelSocket(t.dir), "quit", nil)
+			err = unix.Exec(t.exe, append([]string{t.exe}, args...), os.Environ())
+		}
 		lock.Close()
+		if err == nil {
+			systray.Quit()
+			return
+		}
 		t.actionFailed("Restart tray", fmt.Sprintf("Could not relaunch tray: %v", err), err)
 		return
 	}
+}
+
+// ExtraFiles shares the locked file description across both processes until
+// the old tray exits. A failed launch leaves the original tray in control.
+func startTrayReplacement(cmd *exec.Cmd, lock *os.File) error {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	cmd.ExtraFiles = []*os.File{lock, writer}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	err = cmd.Start()
+	writer.Close()
+	if err != nil {
+		return err
+	}
+	var ready [1]byte
+	if err = reader.SetReadDeadline(time.Now().Add(30 * time.Second)); err == nil {
+		_, err = io.ReadFull(reader, ready[:])
+	}
+	if err != nil || ready[0] != 1 {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		if err == nil {
+			err = errors.New("invalid tray readiness signal")
+		}
+		return fmt.Errorf("replacement tray did not start: %w", err)
+	}
+	_ = cmd.Process.Release()
+	return nil
+}
+
+func inheritTrayLock(dir string) (*os.File, error) {
+	const lockFD, readyFD = 3, 4
+	unix.CloseOnExec(lockFD)
+	unix.CloseOnExec(readyFD)
+	lock := os.NewFile(lockFD, "tray.lock")
+	ready := os.NewFile(readyFD, "tray ready")
+	defer func() {
+		if trayLock != lock {
+			lock.Close()
+			ready.Close()
+		}
+	}()
+	info, err := lock.Stat()
+	if err != nil {
+		return nil, err
+	}
+	want, err := os.Stat(filepath.Join(dir, "tray.lock"))
+	if err != nil || !os.SameFile(info, want) {
+		return nil, errors.New("wrong tray lock inherited")
+	}
+	if pipe, err := ready.Stat(); err != nil || pipe.Mode()&os.ModeNamedPipe == 0 {
+		return nil, errors.New("missing tray readiness pipe")
+	}
+	if err := unix.Flock(lockFD, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return nil, err
+	}
+	trayLock = lock
+	return ready, nil
 }
