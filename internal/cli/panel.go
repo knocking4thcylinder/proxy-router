@@ -108,6 +108,8 @@ func (panelTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 		return pBg
 	case theme.ColorNameDisabled:
 		return pMute
+	case theme.ColorNameInputBorder:
+		return pLine
 	case theme.ColorNameInputBackground:
 		return pInset
 	case theme.ColorNameForeground:
@@ -133,7 +135,12 @@ func (panelTheme) Size(n fyne.ThemeSizeName) float32 {
 	switch n {
 	case theme.SizeNameInnerPadding:
 		return 7
-	case theme.SizeNamePadding, theme.SizeNameInputBorder:
+	case theme.SizeNameInputRadius:
+		return 10
+	case theme.SizeNameInputBorder:
+		// Fyne also uses this width for the text caret.
+		return 2
+	case theme.SizeNamePadding:
 		return 0
 	case theme.SizeNameText:
 		return 13
@@ -170,13 +177,16 @@ type panel struct {
 	// brings the OpenGL driver, fonts and textures with it).
 	idle *time.Timer
 
-	release  panelRelease // accessed on the Fyne thread
-	picker   *serverPicker
-	appEdit  *appRouteEdit
-	appDraft *appRouteDraft
-	appIcons map[string]fyne.Resource
-	prefs    pickerPrefs
-	order    []panelOrder // rows stay put while a scan updates them
+	release       panelRelease // accessed on the Fyne thread
+	picker        *serverPicker
+	appEdit       *appRouteEdit
+	appDraft      *appRouteDraft
+	desktopApps   []desktopApp
+	commands      []desktopApp
+	desktopSearch *desktopSearch
+	appIcons      map[string]fyne.Resource
+	prefs         pickerPrefs
+	order         []panelOrder // rows stay put while a scan updates them
 
 	mu         sync.Mutex
 	results    map[string]engine.PingResult // by group + "\x00" + name
@@ -630,7 +640,7 @@ func (p *panel) back() {
 
 func (p *panel) show(page string) {
 	if page == "customApp" && p.appDraft == nil {
-		p.appDraft = &appRouteDraft{kind: domainMatch}
+		p.appDraft = &appRouteDraft{kind: processMatch}
 	} else if page != "appServer" && page != "customApp" {
 		p.appDraft = nil
 	}
@@ -644,6 +654,7 @@ func (p *panel) show(page string) {
 		p.picker = nil
 		p.order = nil
 	}
+	p.desktopSearch = nil
 	p.page = page
 	p.shown = ""
 	p.refresh()
@@ -697,6 +708,8 @@ func (p *panel) refresh() {
 	p.win.Resize(fyne.NewSize(panelWidth, p.height))
 	if p.picker != nil {
 		p.win.Canvas().Focus(p.picker.search)
+	} else if p.desktopSearch != nil {
+		p.win.Canvas().Focus(p.desktopSearch)
 	}
 	if p.styled && p.anchor != nil {
 		placePanelWindow(*p.anchor)

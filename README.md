@@ -345,19 +345,29 @@ network address. Follow default still respects your manual rules. If a
 pinned server disappears or its name becomes ambiguous, matching
 connections are blocked until the assignment can be resolved again.
 
-Use **+ Add** to create a custom route. Choose a match, select Direct or
-a server, then confirm with **Add route**.
+Choose **+ Add** and select a tab. Picking Direct or a server saves
+the route immediately.
 
-- **Domain** includes subdomains. Enter a hostname such as `example.com`.
-- **Executable** matches the local process opening the connection. Enter
-  its name or full path, for example `curl` or `/usr/bin/curl`. On macOS,
-  an absolute bundle path such as `/Applications/Telegram.app` includes
-  helpers inside that bundle. The panel looks up the installed app icon
-  locally and uses a generic icon if it cannot find one. Linux service
-  permissions can prevent reading other users’ socket ownership in
-  `/proc`. Use a domain rule where possible or test executable matching
-  with the foreground command below.
-- **IP or subnet** accepts an IPv4 or IPv6 destination, such as
+- **Apps** searches installed desktop applications. Pick a result by name
+  or use **Enter a process name or path** for a command-line tool. macOS
+  matches the selected application bundle, including its helpers. Linux
+  matches the executable name from the desktop launcher. Apps behind
+  shared launchers can require manual entry. Linux service permissions
+  can also prevent reading socket ownership in `/proc`.
+- **CLI** searches native executables on your PATH, in common install
+  directories and in T3's managed tool directories. For Antigravity,
+  search for `antigravity-cli` and choose the T3 or standalone copy you
+  actually run. **Antigravity CLI · T3** matches every executable in T3’s
+  dedicated Antigravity versions folder, including future versions. It
+  leaves the standalone CLI and desktop app separate. Other commands
+  match the resolved executable path. For scripts and launchers,
+  the process that opens the socket may be a shared interpreter or a
+  helper. Selecting that process can affect other commands too.
+- **Services** searches the local catalog by name or domain. Select
+  **Domains** on the route picker to inspect a service's domain list.
+  For a custom route, type a hostname or paste an HTTP or HTTPS URL.
+  Only the hostname is saved. Its subdomains are included.
+- **IP** accepts an IPv4 or IPv6 destination or CIDR subnet, such as
   `203.0.113.8` or `2001:db8::/64`. A subnet can cover multiple services.
   Use the network address for a prefix, for example `203.0.113.0/24`.
 
@@ -377,8 +387,21 @@ and SOCKS clients still use the YAML rules.
 
 Presets match known domains, including `googlevideo.com` for YouTube
 streams and `generativelanguage.googleapis.com` for the Gemini API.
-Shared Google sign-in domains are left to the normal rules. Xray reads
-hostnames from HTTP, TLS and QUIC when visible. A hidden hostname, an
+While All traffic is running, proxy-router refreshes 44 service lists
+from [V2Fly](https://github.com/v2fly/domain-list-community) every 24 hours.
+The TUN service downloads one public archive in the background, regardless
+of which services you use. It keeps a validated snapshot in
+`service-domains.json` beside the system service binary and retries failed
+downloads hourly. The picker and router use the last valid snapshot, with
+bundled rules for startup and services without a dedicated source.
+The router reloads when active rules change, which can interrupt connections.
+Set `auto_update_domains: false` in `config.yaml` to stop downloads and
+keep the current snapshot. The `--no-update` option also skips downloads.
+
+The lists retain core endpoints and import suffixes and exact hosts
+(marked with `=` in **Domains**). They skip upstream regular expressions,
+keywords and category includes. Shared Google sign-in stays on the normal
+route. Xray reads hostnames from HTTP, TLS and QUIC when visible. A hidden hostname, an
 IP-only connection or an unavailable process identity can prevent a match.
 Routing happens per connection, so requests sharing a connection also
 share its server.

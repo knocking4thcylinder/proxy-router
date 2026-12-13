@@ -5,6 +5,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -81,4 +82,16 @@ func prepareStatusDir(d string, uid int) bool {
 		return false
 	}
 	return unix.Fchmod(fd, 0o755) == nil
+}
+
+func domainCacheDirOK() bool {
+	dir := systemStateDir()
+	if os.Geteuid() != 0 || !filepath.IsAbs(dir) {
+		return false
+	}
+	if _, err := os.Lstat(dir); os.IsNotExist(err) {
+		return prepareStatusDir(dir, 0)
+	}
+	var st unix.Stat_t
+	return unix.Lstat(dir, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && st.Uid == 0 && st.Mode&0022 == 0
 }

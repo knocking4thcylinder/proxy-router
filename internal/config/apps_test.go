@@ -128,3 +128,22 @@ func TestAppIPAndDirect(t *testing.T) {
 		t.Fatal(b, err)
 	}
 }
+
+func TestAppCatalog(t *testing.T) {
+	seen := map[string]string{}
+	for _, name := range AppPresets() {
+		domains := AppDomains(name)
+		if len(domains) == 0 {
+			t.Fatal(name)
+		}
+		for _, host := range domains {
+			if got, err := AppDomain(host); err != nil || got != host {
+				t.Errorf("%s: %q", name, host)
+			}
+			if other, found := seen[host]; found {
+				t.Errorf("%s also belongs to %s", host, other)
+			}
+			seen[host] = name
+		}
+	}
+}

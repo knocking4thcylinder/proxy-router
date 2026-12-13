@@ -23,7 +23,10 @@ func desktopIcon(process string) fyne.Resource {
 	return installedApps().icon(process)
 }
 
+func listDesktopApps() []desktopApp { return installedApps().list }
+
 type desktopApps struct {
+	list                       []desktopApp
 	paths, ids, names, aliases map[string]string
 	roots                      []string
 }
@@ -48,6 +51,7 @@ func indexDesktopApps() desktopApps {
 			index[key] = icon
 		}
 	}
+	seen := make(map[string]bool)
 	for _, root := range roots {
 		if !filepath.IsAbs(root) {
 			continue
@@ -59,7 +63,16 @@ func indexDesktopApps() desktopApps {
 			if !ok || file.IsDir() {
 				continue
 			}
-			command, icon := launcher(filepath.Join(dir, file.Name()))
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			command, icon, name, hidden := launcher(filepath.Join(dir, file.Name()))
+			if !hidden && name != "" && appExecutable(command) {
+				// Use the process name for launchers that wrap the actual
+				// executable (e.g. /usr/bin/chromium starts /usr/lib/chromium/chromium).
+				apps.list = append(apps.list, desktopApp{Name: name, Process: filepath.Base(command)})
+			}
 			if icon == "" {
 				continue
 			}
@@ -125,7 +138,16 @@ func (apps desktopApps) icon(process string) fyne.Resource {
 	return nil
 }
 
-func launcher(path string) (command, icon string) {
+// Do not accidentally assign every app that shares a launcher or runtime.
+func appExecutable(command string) bool {
+	switch filepath.Base(command) {
+	case "", ".", "/", "env", "sh", "bash", "zsh", "dash", "flatpak", "snap", "wine", "wine64", "gio", "gtk-launch", "java", "python", "python3", "node", "electron", "xdg-open", "systemd-run":
+		return false
+	}
+	return !strings.ContainsAny(command, "\r\n%")
+}
+
+func launcher(path string) (command, icon, name string, hidden bool) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return
@@ -151,6 +173,12 @@ func launcher(path string) (command, icon string) {
 		}
 		key, value, _ := strings.Cut(line, "=")
 		switch key {
+		case "Name":
+			name = value
+		case "NoDisplay", "Hidden", "Terminal":
+			hidden = hidden || value == "true"
+		case "Type":
+			hidden = hidden || value != "Application"
 		case "Exec":
 			if rest, ok := strings.CutPrefix(value, "\""); ok {
 				command, _, _ = strings.Cut(rest, "\"")

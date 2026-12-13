@@ -77,6 +77,8 @@ type Config struct {
 	AccessLog bool `yaml:"access_log"`
 	// Refresh subscriptions older than this when `run` starts. 0 disables.
 	UpdateInterval Duration `yaml:"update_interval"`
+	// Refresh service domain lists independently of application releases.
+	AutoUpdateDomains bool `yaml:"auto_update_domains"`
 	// Install new proxy-router releases in the background.
 	AutoUpdate struct {
 		Enabled bool `yaml:"enabled"`
@@ -168,6 +170,7 @@ func defaults() *Config {
 	c.LogLevel = "warning"
 	c.BindInterface = "auto"
 	c.UpdateInterval = Duration(12 * time.Hour)
+	c.AutoUpdateDomains = true
 	c.AutoUpdate.Enabled = true
 	c.AutoUpdate.Interval = Duration(24 * time.Hour)
 	c.AutoUpdate.Channel = "auto"

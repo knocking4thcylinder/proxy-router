@@ -15,6 +15,8 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/knocking4thcylinder/proxy-router/internal/config"
 )
 
 const pickerRowHeight = 52
@@ -93,9 +95,21 @@ type serverPicker struct {
 	list                           *pickerList
 }
 
+// Keep the icons inside the entry so the focus ring encloses the whole field.
+func (p *panel) prepareSearch(entry *widget.Entry, target fyne.Focusable) {
+	entry.Icon = theme.SearchIcon()
+	entry.ActionItem = newTap(pad(8, 8, 8, 8, container.NewCenter(imageOf(theme.CancelIcon(), 16))), func() {
+		entry.SetText("")
+		if p.win != nil {
+			p.win.Canvas().Focus(target)
+		}
+	})
+}
+
 func (p *panel) newPicker(m trayModel) *serverPicker {
 	v := &serverPicker{p: p, header: container.NewStack(), controls: container.NewStack(), footer: container.NewStack()}
 	v.search = &pickerSearch{picker: v}
+	p.prepareSearch(&v.search.Entry, v.search)
 	v.search.ExtendBaseWidget(v.search)
 	v.search.SetPlaceHolder("Search name, country or subscription")
 	v.search.OnChanged = func(q string) { v.filter.query = q; v.reset() }
@@ -104,12 +118,6 @@ func (p *panel) newPicker(m trayModel) *serverPicker {
 			v.choose(v.matches[0])
 		}
 	}
-	search := container.NewBorder(nil, nil, pad(0, 0, 9, 7, imageOf(theme.SearchIcon(), 16)), newTap(pad(9, 9, 8, 8, imageOf(theme.CancelIcon(), 16)), func() {
-		v.search.SetText("")
-		if p.win != nil {
-			p.win.Canvas().Focus(v.search)
-		}
-	}), v.search)
 	v.list = &pickerList{picker: v}
 	v.list.Length = func() int { return max(1, len(v.rows)) }
 	v.list.CreateItem = func() fyne.CanvasObject {
@@ -147,11 +155,19 @@ func (p *panel) newPicker(m trayModel) *serverPicker {
 		v.filter.flat = true
 		v.defaultName = appDefault(p.t.dir, m.selName)
 		height = 5 * pickerRowHeight
-		if p.appDraft != nil {
+		if p.appDraft != nil && !p.appEdit.route.Direct && p.appEdit.route.Server == "" {
 			height += pickerRowHeight
 		}
 	}
-	v.root = container.NewVBox(v.header, pad(2, 2, 13, 13, rounded(pInset, pLine, 11, pad(3, 3, 1, 1, search))), v.controls,
+	top := container.NewVBox(v.header)
+	if p.appEdit != nil {
+		top.Add(v.controls)
+		top.Add(pad(0, 5, 16, 16, v.search))
+	} else {
+		top.Add(pad(2, 2, 13, 13, v.search))
+		top.Add(v.controls)
+	}
+	v.root = container.NewVBox(top,
 		container.NewGridWrap(fyne.NewSize(panelWidth, height), pad(0, 0, 8, 8, v.list)), v.footer)
 	v.update(m)
 	return v
@@ -196,7 +212,16 @@ func (v *serverPicker) update(m trayModel) {
 		}
 	}))
 	if edit := p.appEdit; edit != nil {
-		head = container.NewHBox(p.backHeader(edit.title()))
+		title := edit.title()
+		if edit.route.Process != "" {
+			title = p.processLabel(edit.route.Process)
+		}
+		head = container.NewHBox(p.backHeader(title))
+		if len(config.AppDomains(edit.name)) > 0 {
+			head.Add(layout.NewSpacer())
+			head.Add(button("Domains", pAccInk, func() { p.showAppDomains(edit.name, loadCatalog(domainCachePath()).Domains(edit.name)) }))
+			head.Add(gap(14))
+		}
 	}
 	v.header.Objects = []fyne.CanvasObject{pad(6, 5, 4, 0, head)}
 	v.controls.Objects = []fyne.CanvasObject{v.filters()}
@@ -291,7 +316,7 @@ func (v *serverPicker) bottom() fyne.CanvasObject {
 	if edit := v.p.appEdit; edit != nil {
 		note := "Other routes stay unchanged."
 		if v.p.appDraft != nil {
-			note = "Return to the form to save this route."
+			note = "Select a route to save it."
 		}
 		if edit.route.Server != "" {
 			note = edit.route.Group + " / " + edit.route.Server

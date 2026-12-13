@@ -37,7 +37,7 @@ func (o *startOptions) flags(cmd *cobra.Command) {
 	cmd.Flags().StringVarP(&o.rules, "rules", "r", "", "routing rules file (default from config.yaml)")
 	cmd.Flags().StringVarP(&o.server, "server", "s", "", "server to use instead of the selected one")
 	cmd.Flags().BoolVar(&o.systemProxy, "system-proxy", false, "point the system proxy settings at proxy-router (macOS)")
-	cmd.Flags().BoolVar(&o.noUpdate, "no-update", false, "don't refresh subscriptions")
+	cmd.Flags().BoolVar(&o.noUpdate, "no-update", false, "don't refresh subscriptions or service domain lists")
 	cmd.MarkFlagsMutuallyExclusive("tun", "no-tun")
 	passwordDialogFlag(cmd)
 }

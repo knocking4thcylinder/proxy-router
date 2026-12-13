@@ -211,6 +211,9 @@ rules:
 		route := router(t, xc)
 		for name, want := range map[string]string{
 			"gemini.google.com": "server:USA", "generativelanguage.googleapis.com": "server:USA",
+			"youtube.co.uk": "server:Netherlands", "www.youtubekids.com": "server:Netherlands",
+			"youtubeembeddedplayer.googleapis.com": "server:Netherlands", "yt3.ggpht.com": "server:Netherlands",
+			"other.ggpht.com": "proxy", "www.googleapis.com": "proxy", "mail.google.com": "proxy",
 			"youtubei.googleapis.com": "server:Netherlands", "r1.googlevideo.com": "server:Netherlands",
 			"private.youtube.com": "block", "blocked.youtube.com": "block",
 			"accounts.google.com": "proxy", "unrelated.googleapis.com": "proxy", "notyoutube.com": "proxy", "": "proxy",
@@ -264,6 +267,31 @@ func TestAppDirectAndNetworks(t *testing.T) {
 	} {
 		if got := route(tc.in, tc.addr+":443", tc.name); got != tc.want {
 			t.Errorf("%+v: got %s", tc, got)
+		}
+	}
+}
+
+func TestUpdatedServiceDomains(t *testing.T) {
+	cfg, _ := config.Load(t.TempDir())
+	st := testState(t)
+	apps := config.AppRoutes{"Gemini": {Group: "manual", Server: "USA"}, "YouTube": {Group: "manual", Server: "Netherlands"}}
+	c := config.AppCatalog{"YouTube": {"video.example.org", "full:static.example.org"}}
+	rules, notes := apps.ApplyCatalog(writeRules(t, "default: proxy\n"), st, c)
+	if len(notes) != 0 {
+		t.Fatal(notes)
+	}
+	xc, _, err := Build(Plan{Config: cfg, Rules: rules, State: st, TUNName: "prtun0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := router(t, xc)
+	for host, want := range map[string]string{
+		"video.example.org": "server:Netherlands", "cdn.video.example.org": "server:Netherlands",
+		"static.example.org": "server:Netherlands", "cdn.static.example.org": "proxy",
+		"accounts.google.com": "proxy", "gemini.google.com": "server:USA",
+	} {
+		if got := route("tun", "203.0.113.8:443", host); got != want {
+			t.Errorf("%s reached %s, want %s", host, got, want)
 		}
 	}
 }

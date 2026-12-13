@@ -9,6 +9,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/service"
 	"github.com/knocking4thcylinder/proxy-router/internal/share"
@@ -34,7 +35,7 @@ func TestPanelAppRoutes(t *testing.T) {
 	}
 	p.show("apps")
 	w.Show()
-	for _, obj := range []fyne.CanvasObject{p.appRoutes(true, runStatus{}), p.appRoutes(false, runStatus{}), p.customApp()} {
+	for _, obj := range []fyne.CanvasObject{p.appRoutes(true, runStatus{}), p.appRoutes(false, runStatus{})} {
 		if obj.MinSize().Width > panelWidth {
 			t.Errorf("panel overflow: %v", obj.MinSize())
 		}
@@ -98,7 +99,7 @@ func TestAppRoutingChoices(t *testing.T) {
 	defer w.Close()
 	w.SetPadded(false)
 	scope := service.Target{Scope: service.User, User: &user.User{HomeDir: t.TempDir()}}
-	p := &panel{t: &tray{dir: t.TempDir(), userT: scope, sysT: scope}, win: w}
+	p := &panel{t: &tray{dir: t.TempDir(), userT: scope, sysT: scope}, win: w, desktopApps: []desktopApp{}}
 	state, _ := config.LoadState(p.t.dir)
 	state.Manual = []*share.Server{{Name: "Paris"}, {Name: "Direct"}}
 	state.SelectAuto(state.Entries()[0], "manual")
@@ -116,7 +117,20 @@ func TestAppRoutingChoices(t *testing.T) {
 	w.Show()
 	tap := func(x, y float32) { test.TapCanvas(w.Canvas(), fyne.NewPos(x, y)) }
 	p.pickAppServer(appRouteEdit{name: "Telegram"})
-	tap(100, 205)
+	v := p.picker
+	pos := a.Driver().AbsolutePositionForObject
+	if pos(v.search).Y < pos(v.controls).Y+v.controls.Size().Height || pos(v.search).Y+v.search.Size().Height > pos(v.list).Y {
+		t.Fatal("search must sit between routing choices and subscription rows")
+	}
+	if w.Canvas().Focused() != v.search || v.search.Theme().Size(theme.SizeNameInputBorder) < 1 {
+		t.Fatal("missing search focus or visible caret")
+	}
+	test.Type(v.search, "Paris")
+	test.TapCanvas(w.Canvas(), pos(v.search).Add(fyne.NewPos(v.search.Size().Width-15, 15)))
+	if v.search.Text != "" || w.Canvas().Focused() != v.search {
+		t.Fatal("clear did not restore search focus")
+	}
+	tap(100, 160)
 	if got := load()["Telegram"]; !got.Direct || got.Server != "" {
 		t.Fatalf("Direct: %+v", got)
 	}
@@ -127,7 +141,7 @@ func TestAppRoutingChoices(t *testing.T) {
 		t.Fatalf("named server: %+v", got)
 	}
 	p.pickAppServer(appRouteEdit{"Telegram", load()["Telegram"]})
-	tap(100, 155)
+	tap(100, 108)
 	if len(load()) != 0 {
 		t.Fatal("Follow default retained an override")
 	}
@@ -135,13 +149,12 @@ func TestAppRoutingChoices(t *testing.T) {
 	if p.page != "customApp" {
 		t.Fatal(p.page)
 	}
-	tap(100, 222)
+	tap(280, 80)
 	if p.appDraft.kind != ipMatch {
 		t.Fatal("did not select IP")
 	}
-	p.appDraft.value = "203.0.113.0/24"
-	p.show("customApp")
-	tap(100, 405)
+	test.Type(p.desktopSearch, "203.0.113.0/24")
+	tap(100, 205)
 	if p.page != "appServer" {
 		t.Fatal(p.page)
 	}
@@ -149,12 +162,8 @@ func TestAppRoutingChoices(t *testing.T) {
 	if p.page != "customApp" || p.appDraft.value != "203.0.113.0/24" {
 		t.Fatal("back lost draft")
 	}
-	tap(100, 405)
-	tap(100, 155)
-	if p.page != "customApp" || !p.appDraft.target.direct || len(load()) != 0 {
-		t.Fatal("draft selection must wait for Add route")
-	}
-	tap(100, 460)
+	tap(100, 205)
+	tap(100, 108)
 	if got := load()["ip:203.0.113.0/24"]; !got.Direct || got.IP != "203.0.113.0/24" {
 		t.Fatalf("custom direct: %+v", got)
 	}
@@ -179,9 +188,100 @@ func TestAppDraftValidation(t *testing.T) {
 		{ipMatch, "203.0.113.8/24", ""},
 		{processMatch, " ", ""},
 	} {
-		edit, err := (appRouteDraft{kind: tc.kind, value: tc.value, target: appTarget{direct: true}}).edit()
+		edit, err := (appRouteDraft{kind: tc.kind, value: tc.value}).edit()
 		if (err == nil) != (tc.name != "") || edit.name != tc.name {
 			t.Errorf("%+v => %v %v", tc, edit, err)
 		}
+	}
+}
+
+func TestInstalledAppPicker(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	a.Settings().SetTheme(panelTheme{})
+	w := a.NewWindow("panel")
+	defer w.Close()
+	w.SetPadded(false)
+	scope := service.Target{Scope: service.User, User: &user.User{HomeDir: t.TempDir()}}
+	const bundle = "/Applications/Example Browser.app/"
+	p := &panel{t: &tray{dir: t.TempDir(), userT: scope, sysT: scope}, win: w,
+		desktopApps: []desktopApp{{"Calendar", "calendar"}, {"Example Browser", bundle}},
+		appIcons:    map[string]fyne.Resource{"calendar": nil, bundle: nil}}
+	p.show("customApp")
+	w.Show()
+	tap := func(x, y float32) { test.TapCanvas(w.Canvas(), fyne.NewPos(x, y)) }
+	if p.page != "customApp" || p.desktopSearch == nil || w.Canvas().Focused() != p.desktopSearch {
+		t.Fatalf("picker not focused: %s", p.page)
+	}
+	if w.Content().MinSize().Width > panelWidth {
+		t.Fatal(w.Content().MinSize())
+	}
+	test.Type(p.desktopSearch, "nothing")
+	if !strings.Contains(test.RenderObjectToMarkup(w.Content()), "No matching apps") {
+		t.Fatal("missing empty state")
+	}
+	p.desktopSearch.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	test.Type(p.desktopSearch, "browser EXAMPLE")
+	p.refresh()
+	if p.desktopSearch.Text != "browser EXAMPLE" {
+		t.Fatal("refresh reset search")
+	}
+	tap(110, 205)
+	if p.page != "appServer" || p.appEdit.route.Process != bundle {
+		t.Fatalf("picker selection: %s %#v", p.page, p.appEdit)
+	}
+	p.back()
+	if p.desktopSearch.Text != "browser EXAMPLE" {
+		t.Fatal("back lost search")
+	}
+	tap(110, 205)
+	tap(100, 108)
+	routes, err := config.LoadAppRoutes(p.t.dir)
+	if r := routes["process:"+bundle]; err != nil || !r.Direct || r.Process != bundle || p.page != "apps" {
+		t.Fatalf("route save: %s %v %v", p.page, routes, err)
+	}
+	if !strings.Contains(test.RenderObjectToMarkup(w.Content()), "Example Browser") {
+		t.Fatal("missing app label")
+	}
+	p.show("customApp")
+	tap(110, 530)
+	if p.page != "customApp" || !p.appDraft.manual {
+		t.Fatal("manual entry unreachable")
+	}
+}
+
+func TestServicePicker(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	a.Settings().SetTheme(panelTheme{})
+	w := a.NewWindow("panel")
+	defer w.Close()
+	w.SetPadded(false)
+	scope := service.Target{Scope: service.User, User: &user.User{HomeDir: t.TempDir()}}
+	p := &panel{t: &tray{dir: t.TempDir(), userT: scope, sysT: scope}, win: w, desktopApps: []desktopApp{}}
+	p.show("customApp")
+	w.Show()
+	tap := func(x, y float32) { test.TapCanvas(w.Canvas(), fyne.NewPos(x, y)) }
+	tap(210, 80)
+	if p.appDraft.kind != domainMatch {
+		t.Fatal("Services tab")
+	}
+	test.Type(p.desktopSearch, "spotify")
+	tap(80, 215)
+	if p.page != "appServer" || p.appEdit.name != "Spotify" {
+		t.Fatalf("service: %s %v", p.page, p.appEdit)
+	}
+	tap(100, 108)
+	p.show("customApp")
+	tap(210, 80)
+	p.desktopSearch.SetText("https://Docs.Example.com/file?q=sample#part")
+	tap(85, 215)
+	if p.page != "appServer" || p.appEdit.route.Domain != "docs.example.com" {
+		t.Fatal(p.page, p.appEdit)
+	}
+	tap(100, 108)
+	routes, err := config.LoadAppRoutes(p.t.dir)
+	if err != nil || len(routes) != 2 || !routes["Spotify"].Direct || !routes["domain:docs.example.com"].Direct {
+		t.Fatal(routes, err)
 	}
 }
