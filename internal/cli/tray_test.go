@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -180,5 +181,41 @@ func TestTransferStatus(t *testing.T) {
 	}
 	if got := transferStatus(1<<20, 0, 4*time.Second, true); got != "1.0 MiB · waiting 4s" {
 		t.Error(got)
+	}
+}
+
+// Exercise exec in a subprocess so the test never replaces the test runner
+// or starts a desktop tray. The replacement only records its arguments.
+func TestTrayRelaunch(t *testing.T) {
+	const key = "PROXY_ROUTER_TRAY_RELAUNCH_TEST"
+	if dir := os.Getenv(key); dir != "" {
+		t1 := &tray{dir: dir, exe: filepath.Join(dir, "replacement")}
+		old, err := os.Stat(filepath.Join(dir, "original"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lockTray(dir); err != nil {
+			t.Fatal(err)
+		}
+		go t1.watchExecutable(old)
+		select {}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "original"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "replacement"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$2/args\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestTrayRelaunch$")
+	cmd.Env = append(os.Environ(), key+"="+dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "args"))
+	if err != nil || string(b) != "--dir\n"+dir+"\ntray\n--foreground\n" {
+		t.Fatalf("relaunch: %q %v", b, err)
 	}
 }

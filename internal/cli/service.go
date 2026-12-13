@@ -244,9 +244,15 @@ func (e *ElevationError) Unwrap() error { return e.ExitError }
 // which the user (or anything running as them) can replace. This
 // executable runs as root only to install itself as that copy: the first
 // TUN-mode start and restarts that update the service. Manual updates
-// run the current executable to install the selected release.
+// prefer a protected helper that understands the release arguments.
 func asRoot(why string, which rootBinary, args ...string) error {
-	exe, err := rootExecutable(which)
+	var exe string
+	var err error
+	if which == manualUpgradeBinary {
+		exe, args, err = serviceUpdateCommand(args)
+	} else {
+		exe, err = rootExecutable(which)
+	}
 	if err != nil {
 		return err
 	}
@@ -317,18 +323,6 @@ func rootExecutable(which rootBinary) (string, error) {
 		return "", err
 	}
 	installed, err := service.RootBinary()
-	if which == manualUpgradeBinary {
-		// Probe as the invoking user. Prefer the protected installed helper
-		// when it understands the release tag and version arguments.
-		if err == nil {
-			help, err := exec.Command(installed, applyServiceUpdate, "--help").Output()
-			if err == nil && strings.Contains(string(help), applyServiceUpdate+" tag version") {
-				return installed, nil
-			}
-		}
-		fmt.Fprintf(os.Stderr, "using this build (%s) to authenticate the TUN service update\n", self)
-		return self, nil
-	}
 	switch {
 	case err == nil && !takesUID(installed):
 		if runtime.GOOS == "linux" && which != upgradeBinary {

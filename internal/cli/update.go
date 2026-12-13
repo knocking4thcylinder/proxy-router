@@ -172,23 +172,11 @@ func (r manualRelease) updateServices(tag, archive string) error {
 	}
 	if path := service.DefinitionPath(sysT); path != "" {
 		if _, err := os.Stat(path); err == nil {
-			// Elevate the current CLI before replacing it. The downloaded
-			// release may predate this command and its version checks.
 			args := []string{applyServiceUpdate, tag, r.version}
-			// Keep using the protected installed helper during the transition.
-			// Older helpers only understand tag/version and fetch their own copy.
-			helper, helperErr := service.RootBinary()
-			if helperErr == nil {
-				help, _ := exec.Command(helper, applyServiceUpdate, "--help").Output()
-				if strings.Contains(string(help), "--archive") {
-					args = append(args, "--archive", archive)
-				} else {
-					fmt.Println("Legacy TUN helper needs a separate download for this upgrade.")
-				}
-			}
 			if r.allowDowngrade {
 				args = append(args, "--allow-downgrade")
 			}
+			args = append(args, "--archive", archive)
 			if err := asRoot("updating the TUN service binary needs root", manualUpgradeBinary, args...); err != nil {
 				return fmt.Errorf("the TUN service update failed before replacing the CLI. Rerun the update to retry: %w", err)
 			}
@@ -197,6 +185,26 @@ func (r manualRelease) updateServices(tag, archive string) error {
 		}
 	}
 	return r.updateInstalledService(userT)
+}
+
+// Prefer the protected helper and negotiate its capabilities before
+// elevating. Older CLIs also call the newer helper without an archive.
+func serviceUpdateCommand(args []string) (string, []string, error) {
+	if installed, err := service.RootBinary(); err == nil {
+		help, err := exec.Command(installed, applyServiceUpdate, "--help").Output()
+		if err == nil && strings.Contains(string(help), applyServiceUpdate+" tag version") {
+			if !strings.Contains(string(help), "--archive") && len(args) >= 2 && args[len(args)-2] == "--archive" {
+				fmt.Println("Legacy TUN helper needs a separate download for this upgrade.")
+				args = args[:len(args)-2]
+			}
+			return installed, args, nil
+		}
+	}
+	self, err := selfExecutable()
+	if err == nil {
+		fmt.Fprintf(os.Stderr, "using this build (%s) to authenticate the TUN service update\n", self)
+	}
+	return self, args, err
 }
 
 func applyServiceUpdateCmd() *cobra.Command {
