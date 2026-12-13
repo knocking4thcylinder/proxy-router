@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"maps"
 	"os/user"
 	"strings"
 	"testing"
@@ -283,5 +284,111 @@ func TestServicePicker(t *testing.T) {
 	routes, err := config.LoadAppRoutes(p.t.dir)
 	if err != nil || len(routes) != 2 || !routes["Spotify"].Direct || !routes["domain:docs.example.com"].Direct {
 		t.Fatal(routes, err)
+	}
+}
+
+func TestDeleteAppRule(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	a.Settings().SetTheme(panelTheme{})
+	w := a.NewWindow("panel")
+	defer w.Close()
+	w.SetPadded(false)
+	scope := service.Target{Scope: service.User, User: &user.User{HomeDir: t.TempDir()}}
+	dir := t.TempDir()
+	p := &panel{t: &tray{dir: dir, userT: scope, sysT: scope}, win: w}
+	state, err := config.LoadState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Manual = []*share.Server{{Name: "Paris"}}
+	state.SelectAuto(state.Entries()[0], "manual")
+	if err := state.Save(); err != nil {
+		t.Fatal(err)
+	}
+	routes := config.AppRoutes{"Gemini": {Group: "manual", Server: "missing"}, "YouTube": {Direct: true}}
+	if err := routes.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		got, err := config.LoadAppRoutes(dir)
+		if err != nil || !maps.Equal(got, routes) {
+			t.Fatalf("got %v, want %v (%v)", got, routes, err)
+		}
+	}
+	p.show("apps")
+	w.Show()
+	tap := func(x, y float32) { test.TapCanvas(w.Canvas(), fyne.NewPos(x, y)) }
+	tap(304, 108)
+	popup := w.Canvas().Overlays().Top()
+	if popup == nil || !strings.Contains(test.RenderObjectToMarkup(popup), "Gemini") {
+		t.Fatal("missing confirmation for blocked route")
+	}
+	check()
+	tap(118, 326)
+	if w.Canvas().Overlays().Top() != nil {
+		t.Fatal("cancel left dialog open")
+	}
+	check()
+	tap(304, 108)
+	tap(223, 326)
+	delete(routes, "Gemini")
+	check()
+	if p.page != "apps" || !strings.Contains(test.RenderObjectToMarkup(w.Content()), "ASSIGNED   1") {
+		t.Fatal("assigned list did not refresh")
+	}
+	tap(304, 108)
+	tap(223, 326)
+	delete(routes, "YouTube")
+	check()
+	if strings.Contains(test.RenderObjectToMarkup(w.Content()), "ASSIGNED") {
+		t.Fatal("empty assigned section retained")
+	}
+	tap(304, 108)
+	if p.page != "appServer" || w.Canvas().Overlays().Top() != nil {
+		t.Fatal("unassigned preset should open the picker")
+	}
+	got, err := config.LoadState(dir)
+	if err != nil || got.Selected.Name != "Paris" || !got.Selected.Auto {
+		t.Fatal("changed global selection")
+	}
+}
+
+func TestDeleteCustomRule(t *testing.T) {
+	dir := t.TempDir()
+	for name, route := range (config.AppRoutes{
+		"domain:example.org":              {Domain: "example.org", Direct: true},
+		"ip:203.0.113.1":                  {IP: "203.0.113.1", Direct: true},
+		"process:/bin/test":               {Process: "/bin/test", Direct: true},
+		"process:/Applications/Test.app/": {Process: "/Applications/Test.app/", Direct: true},
+	}) {
+		routes := config.AppRoutes{name: route, "Gemini": {Direct: true}}
+		if err := routes.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+		edit := appRouteEdit{name, route}
+		changed := route
+		changed.Direct, changed.Group, changed.Server = false, "manual", "new"
+		routes[name] = changed
+		if err := routes.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := edit.remove(dir); err == nil {
+			t.Fatal("deleted stale selection")
+		}
+		got, err := config.LoadAppRoutes(dir)
+		if err != nil || !maps.Equal(got, routes) {
+			t.Fatal(got, err)
+		}
+		edit.route = changed
+		if err := edit.remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		delete(routes, name)
+		got, err = config.LoadAppRoutes(dir)
+		if err != nil || !maps.Equal(got, routes) {
+			t.Fatal(got, err)
+		}
 	}
 }
