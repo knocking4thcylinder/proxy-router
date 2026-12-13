@@ -185,6 +185,7 @@ const defaultRoutingYAML = `# proxy-router routing rules.
 #   protocol: http, tls, quic, bittorrent   (detected by sniffing)
 #   source:   client IPs/CIDRs (useful when listening on the LAN)
 #   process:  local process names or paths, e.g. curl, /Applications/Telegram.app/
+#             For two sites in one browser use domain rules instead.
 #   inbound:  socks, http, tun
 # "domain" and "ip" in one rule mean "either one matches"; every other
 # condition must also match.
@@ -237,6 +238,13 @@ rules:
   #   outbound: direct
   #   domain: [geosite:category-ru, domain:ru, domain:xn--p1ai]
   #   ip: geoip:ru
+
+  # In All traffic mode, App routing can send services, domains, IPs
+  # and executables to a server or Direct. Rules here take priority.
+  # - name: Gemini through a specific server in TUN mode
+  #   inbound: tun
+  #   domain: [domain:gemini.google.com, domain:generativelanguage.googleapis.com]
+  #   outbound: server:USA
 
   # - name: openai through a US server
   #   outbound: server:USA

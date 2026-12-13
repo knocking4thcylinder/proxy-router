@@ -49,7 +49,7 @@ func fitText(s string, width, size float32, fg color.Color, bold bool) fyne.Canv
 }
 
 func (p *panel) backHeader(title string) fyne.CanvasObject {
-	return container.NewHBox(newTap(pad(9, 9, 10, 12, imageOf(theme.NavigateBackIcon(), 20)), func() { p.show("home") }), txt(title, 17, pText, true, false))
+	return container.NewHBox(newTap(pad(9, 9, 10, 12, imageOf(theme.NavigateBackIcon(), 20)), p.back), fitText(title, 181, 17, pText, true))
 }
 
 func configErrorTarget(dir, errMsg string) (action, path string, isFolder bool) {
@@ -128,6 +128,14 @@ func (p *panel) home(m trayModel, st runStatus, live bool) fyne.CanvasObject {
 		body.Add(gap(12))
 		body.Add(rounded(pInset, pNone, 12, pad(4, 4, 4, 4, p.modeSwitch(m))))
 	}
+	routeHint := "All traffic"
+	if st.Mode == "tun" && st.AppCount > 0 {
+		routeHint = fmt.Sprintf("%d loaded", st.AppCount)
+	}
+	body.Add(gap(6))
+	body.Add(newTap(pad(9, 9, 6, 6, container.NewHBox(
+		panelGlyph("routes", "M4 5h4c5 0 3 14 8 14h4m-3-3 3 3-3 3M4 19h4c5 0 3-14 8-14h4m-3-3 3 3-3 3", pAccInk, 17),
+		gap(7), txt("App routing", 13.5, pText, true, false), layout.NewSpacer(), txt(routeHint, 11, pMute, false, false), gap(8), panelChevron())), func() { p.show("apps") }))
 	return pad(13, 16, 16, 16, body)
 }
 

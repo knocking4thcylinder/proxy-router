@@ -86,7 +86,7 @@ func TestRouteByAddressNotSniffedName(t *testing.T) {
 			for _, tun := range []bool{false, true} {
 				p := Plan{Config: cfg, Rules: writeRules(t, tc.rules), State: testState(t)}
 				if tun {
-					p.TUNListen, p.TUNAccount = "127.0.0.1:10807", NewAccount()
+					p.TUNName = "prtun0"
 				}
 				xc, notes, err := Build(p)
 				if err != nil {
@@ -181,6 +181,89 @@ func TestDefaultPoolIsFirstOutbound(t *testing.T) {
 		}
 		if got := router(t, xc)("socks", "nowhere.invalid:443", ""); got != first {
 			t.Errorf("%s: unresolvable name -> %s, want %s", tc.rules, got, first)
+		}
+	}
+}
+
+func TestAppRoutesOnlyAffectTUN(t *testing.T) {
+	cfg, _ := config.Load(t.TempDir())
+	st := testState(t)
+	apps := config.AppRoutes{
+		"Gemini":                     {Group: "manual", Server: "USA"},
+		"YouTube":                    {Group: "manual", Server: "Netherlands"},
+		"domain:private.youtube.com": {Group: "manual", Server: "missing", Domain: "private.youtube.com"},
+	}
+	base := writeRules(t, `default: proxy
+rules:
+  - outbound: block
+    domain: full:blocked.youtube.com
+`)
+	rules, notes := apps.Apply(base, st)
+	if len(notes) != 1 {
+		t.Fatalf("expected missing server warning: %v", notes)
+	}
+	for _, en := range st.Entries() {
+		st.Select(en)
+		xc, _, err := Build(Plan{Config: cfg, Rules: rules, State: st, TUNName: "prtun0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		route := router(t, xc)
+		for name, want := range map[string]string{
+			"gemini.google.com": "server:USA", "generativelanguage.googleapis.com": "server:USA",
+			"youtubei.googleapis.com": "server:Netherlands", "r1.googlevideo.com": "server:Netherlands",
+			"private.youtube.com": "block", "blocked.youtube.com": "block",
+			"accounts.google.com": "proxy", "unrelated.googleapis.com": "proxy", "notyoutube.com": "proxy", "": "proxy",
+		} {
+			if got := route("tun", "203.0.113.8:443", name); got != want {
+				t.Errorf("%s -> %s, want %s", name, got, want)
+			}
+		}
+		for _, in := range []string{"socks", "http"} {
+			if got := route(in, "203.0.113.8:443", "gemini.google.com"); got != "proxy" {
+				t.Errorf("%s picked %s", in, got)
+			}
+		}
+	}
+}
+
+func TestAppDirectAndNetworks(t *testing.T) {
+	cfg, _ := config.Load(t.TempDir())
+	st := testState(t)
+	apps := config.AppRoutes{
+		"Telegram": {Direct: true},
+		"Gemini":   {Group: "manual", Server: "USA"},
+		"domain":   {Direct: true, Domain: "example.com"},
+		"network":  {Direct: true, IP: "203.0.113.0/24"},
+		"narrow":   {Group: "manual", Server: "Netherlands", IP: "203.0.113.0/28"},
+		"host":     {Direct: true, IP: "203.0.113.8"},
+		"v6":       {Direct: true, IP: "2001:db8::/64"},
+	}
+	base := writeRules(t, "default: proxy\nrules:\n  - outbound: block\n    ip: 203.0.113.255\n")
+	rules, notes := apps.Apply(base, st)
+	if len(notes) != 0 {
+		t.Fatal(notes)
+	}
+	xc, _, err := Build(Plan{Config: cfg, Rules: rules, State: st, TUNName: "prtun0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := router(t, xc)
+	for _, tc := range []struct{ in, addr, name, want string }{
+		{"tun", "192.0.2.1", "t.me", "direct"},
+		{"tun", "192.0.2.1", "www.example.com", "direct"},
+		{"tun", "192.0.2.1", "unrelated.test", "proxy"},
+		{"tun", "203.0.113.8", "unrelated.test", "direct"},
+		{"tun", "203.0.113.9", "", "server:Netherlands"},
+		{"tun", "203.0.113.80", "unrelated.test", "direct"},
+		{"tun", "203.0.113.80", "gemini.google.com", "server:USA"},
+		{"tun", "203.0.113.255", "t.me", "block"},
+		{"tun", "[2001:db8::f]", "", "direct"},
+		{"socks", "203.0.113.8", "t.me", "proxy"},
+		{"http", "203.0.113.80", "www.example.com", "proxy"},
+	} {
+		if got := route(tc.in, tc.addr+":443", tc.name); got != tc.want {
+			t.Errorf("%+v: got %s", tc, got)
 		}
 	}
 }

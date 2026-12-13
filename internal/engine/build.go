@@ -3,8 +3,6 @@
 package engine
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -28,13 +26,8 @@ type Plan struct {
 	Server *config.Entry
 	// Interface to bind outgoing sockets to ("" = system routing).
 	Interface string
-	// TUNListen is the loopback SOCKS address the TUN front forwards to (see
-	// BuildTUNFront); empty means proxy-only. Traffic arriving there is
-	// tagged "tun".
-	TUNListen string
-	// TUNAccount is the per-run login the TUN front uses for TUNListen, so
-	// other local programs can't inject traffic tagged "tun".
-	TUNAccount Account
+	// TUNName enables the single shared device. Empty in proxy mode.
+	TUNName string
 	// When set, server hostnames are resolved now and replaced by IPs.
 	Resolve Resolver
 }
@@ -159,7 +152,7 @@ func Build(p Plan) (map[string]any, []string, error) {
 	})
 	// "system" follows the OS routing table: it's how traffic for Tailscale
 	// and other VPNs' own routes reaches them.
-	sysRules, sysNotes := systemRouteRules(cfg.SystemRoute, p.TUNListen != "")
+	sysRules, sysNotes := systemRouteRules(cfg.SystemRoute, p.TUNName != "")
 	notes = append(notes, sysNotes...)
 	if rules.DomainStrategy == "AsIs" && len(sysRules) > 0 && slices.ContainsFunc(cfg.SystemRoute, isSystemRouteName) {
 		notes = append(notes, "system_route: with domain_strategy AsIs, names are never resolved for routing, so SOCKS/HTTP clients asking for system_route names by name are not sent to the system route")
@@ -255,7 +248,7 @@ func Build(p Plan) (map[string]any, []string, error) {
 	routingRules := []map[string]any{{
 		"inboundTag": []string{config.DirectDNSTag}, "outboundTag": "direct", "ruleTag": "dns_direct",
 	}}
-	if p.TUNListen != "" {
+	if p.TUNName != "" {
 		// Xray's DNS outbound answers A and AAAA using its cached resolver.
 		// Its default empty NOERROR response for other types lets clients
 		// that query HTTPS records continue with A and AAAA results.
@@ -317,19 +310,11 @@ func Build(p Plan) (map[string]any, []string, error) {
 		}
 		inbounds = append(inbounds, in)
 	}
-	if p.TUNListen != "" {
-		if p.TUNAccount.User == "" {
-			return nil, nil, fmt.Errorf("TUN: no login for the TUN front")
-		}
-		in, err := inbound("socks", p.TUNListen, p.TUNAccount, sniffing)
-		if err != nil {
-			return nil, nil, fmt.Errorf("TUN: %w", err)
-		}
-		if host := in["listen"].(string); !isLoopback(host) {
-			return nil, nil, fmt.Errorf("TUN: %s is not a loopback address", p.TUNListen)
-		}
-		in["tag"] = "tun"
-		inbounds = append(inbounds, in)
+	if p.TUNName != "" {
+		inbounds = append(inbounds, map[string]any{
+			"tag": "tun", "protocol": "tun", "sniffing": sniffing,
+			"settings": map[string]any{"name": p.TUNName, "MTU": cfg.TUN.MTU},
+		})
 	}
 	if len(inbounds) == 0 {
 		return nil, nil, fmt.Errorf("config.yaml: listen.socks and listen.http are both empty")
@@ -358,7 +343,7 @@ func Build(p Plan) (map[string]any, []string, error) {
 	}
 	if rules.DNS != nil {
 		out["dns"] = rules.DNS
-	} else if cfg.ResolveLocally || p.TUNListen != "" {
+	} else if cfg.ResolveLocally || p.TUNName != "" {
 		hosts := hostnames(outbounds)
 		if h := probeHost(out); h != "" && !slices.Contains(hosts, h) {
 			hosts = append(hosts, h)
@@ -415,33 +400,6 @@ func probeHost(xc map[string]any) string {
 		return u.Hostname()
 	}
 	return ""
-}
-
-// BuildTUNFront is the long-lived Xray instance that owns the TUN device and
-// forwards everything to the main instance's "tun" SOCKS inbound at
-// mainAddr. It never reloads: Xray doesn't release a TUN device when an
-// instance closes, so recreating it on every config change fails with
-// "device or resource busy". The main instance, with all servers, rules and
-// DNS, restarts freely behind it.
-func BuildTUNFront(name string, mtu int, mainAddr string, login Account) (map[string]any, error) {
-	host, port, err := splitHostPort(mainAddr)
-	if err != nil {
-		return nil, err
-	}
-	if login.User == "" {
-		return nil, fmt.Errorf("TUN: no login for the main instance")
-	}
-	return map[string]any{
-		"log": map[string]any{"loglevel": "warning", "access": "none"},
-		"inbounds": []any{map[string]any{
-			"tag": "tun-device", "protocol": "tun", "port": 0,
-			"settings": map[string]any{"name": name, "MTU": mtu},
-		}},
-		"outbounds": []any{map[string]any{
-			"tag": "main", "protocol": "socks",
-			"settings": map[string]any{"address": host, "port": port, "user": login.User, "pass": login.Pass},
-		}},
-	}, nil
 }
 
 // poolProbe picks the health check: the rules file's, else a provider's,
@@ -626,14 +584,6 @@ func inbound(protocol, listen string, login Account, sniffing map[string]any) (m
 // Account is a login for a SOCKS/HTTP inbound.
 type Account struct {
 	User, Pass string
-}
-
-// NewAccount returns a random login, for links between our own instances.
-func NewAccount() Account {
-	b := make([]byte, 24)
-	_, _ = rand.Read(b) // never fails
-	h := hex.EncodeToString(b)
-	return Account{User: h[:16], Pass: h[16:]}
 }
 
 func isLoopback(host string) bool {

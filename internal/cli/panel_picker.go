@@ -82,6 +82,7 @@ func (l *pickerList) TypedKey(k *fyne.KeyEvent) {
 type serverPicker struct {
 	p                              *panel
 	model                          trayModel
+	defaultName                    string
 	filter                         pickerFilter
 	ranks                          map[serverID]int
 	matches                        []trayServer
@@ -141,8 +142,17 @@ func (p *panel) newPicker(m trayModel) *serverPicker {
 			v.activate(v.rows[i])
 		}
 	}
+	height := float32(6 * pickerRowHeight)
+	if p.appEdit != nil {
+		v.filter.flat = true
+		v.defaultName = appDefault(p.t.dir, m.selName)
+		height = 5 * pickerRowHeight
+		if p.appDraft != nil {
+			height += pickerRowHeight
+		}
+	}
 	v.root = container.NewVBox(v.header, pad(2, 2, 13, 13, rounded(pInset, pLine, 11, pad(3, 3, 1, 1, search))), v.controls,
-		container.NewGridWrap(fyne.NewSize(panelWidth, 6*pickerRowHeight), pad(0, 0, 8, 8, v.list)), v.footer)
+		container.NewGridWrap(fyne.NewSize(panelWidth, height), pad(0, 0, 8, 8, v.list)), v.footer)
 	v.update(m)
 	return v
 }
@@ -156,6 +166,10 @@ func (v *serverPicker) reset() {
 }
 
 func (v *serverPicker) update(m trayModel) {
+	if edit := v.p.appEdit; edit != nil {
+		m.selGroup, m.selName = edit.route.Group, edit.route.Server
+		m.auto, m.autoSet = false, false
+	}
 	v.model = m
 	p := v.p
 	if !slices.ContainsFunc(m.groups, func(g trayGroup) bool { return g.name == v.filter.group }) {
@@ -181,6 +195,9 @@ func (v *serverPicker) update(m trayModel) {
 			go p.ping()
 		}
 	}))
+	if edit := p.appEdit; edit != nil {
+		head = container.NewHBox(p.backHeader(edit.title()))
+	}
 	v.header.Objects = []fyne.CanvasObject{pad(6, 5, 4, 0, head)}
 	v.controls.Objects = []fyne.CanvasObject{v.filters()}
 	v.footer.Objects = []fyne.CanvasObject{v.bottom()}
@@ -196,6 +213,9 @@ func pickerTab(label string, active bool, width float32, fn func()) fyne.CanvasO
 }
 
 func (v *serverPicker) filters() fyne.CanvasObject {
+	if v.p.appEdit != nil {
+		return v.appChoices()
+	}
 	f := &v.filter
 	groups := v.model.groups
 	count := 0
@@ -268,6 +288,16 @@ func (v *serverPicker) filters() fyne.CanvasObject {
 
 func (v *serverPicker) bottom() fyne.CanvasObject {
 	m := v.model
+	if edit := v.p.appEdit; edit != nil {
+		note := "Other routes stay unchanged."
+		if v.p.appDraft != nil {
+			note = "Return to the form to save this route."
+		}
+		if edit.route.Server != "" {
+			note = edit.route.Group + " / " + edit.route.Server
+		}
+		return pad(12, 12, 16, 16, fitText(note, 300, 11, pMute, false))
+	}
 	label := "Fastest"
 	if m.busy {
 		label = "Working…"
@@ -387,6 +417,10 @@ func (v *serverPicker) activate(r pickerRow) {
 }
 
 func (v *serverPicker) choose(s trayServer) {
+	if v.p.appEdit != nil {
+		v.p.chooseAppTarget(appTarget{serverID: s.id()})
+		return
+	}
 	if v.p.t.selectServer(s.group, s.name) {
 		v.p.prefs.remember(s.id())
 		v.p.savePrefs()

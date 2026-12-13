@@ -170,10 +170,13 @@ type panel struct {
 	// brings the OpenGL driver, fonts and textures with it).
 	idle *time.Timer
 
-	release panelRelease // accessed on the Fyne thread
-	picker  *serverPicker
-	prefs   pickerPrefs
-	order   []panelOrder // rows stay put while a scan updates them
+	release  panelRelease // accessed on the Fyne thread
+	picker   *serverPicker
+	appEdit  *appRouteEdit
+	appDraft *appRouteDraft
+	appIcons map[string]fyne.Resource
+	prefs    pickerPrefs
+	order    []panelOrder // rows stay put while a scan updates them
 
 	mu         sync.Mutex
 	results    map[string]engine.PingResult // by group + "\x00" + name
@@ -186,7 +189,7 @@ type panel struct {
 	rev        int    // changes whenever a result does
 	copiedAddr string // briefly highlights the proxy address that was just copied
 	copiedSeq  int
-	page       string // "home", "settings" or "servers"
+	page       string
 	shown      string // what's on screen, to skip rebuilding it
 }
 
@@ -606,14 +609,34 @@ func (p *panel) typedKey(k *fyne.KeyEvent) {
 				p.win.Canvas().Focus(p.picker.search)
 			}
 		} else if p.page != "home" {
-			p.show("home")
+			p.back()
 		} else {
 			p.hide()
 		}
 	}
 }
 
+func (p *panel) back() {
+	if p.page == "appServer" && p.appDraft != nil {
+		p.show("customApp")
+		return
+	}
+	if p.page == "appServer" || p.page == "customApp" {
+		p.show("apps")
+		return
+	}
+	p.show("home")
+}
+
 func (p *panel) show(page string) {
+	if page == "customApp" && p.appDraft == nil {
+		p.appDraft = &appRouteDraft{kind: domainMatch}
+	} else if page != "appServer" && page != "customApp" {
+		p.appDraft = nil
+	}
+	if page != "appServer" {
+		p.appEdit = nil
+	}
 	if page != p.page {
 		// A fresh visit to the servers page starts at the top, and a scan
 		// that was running elsewhere doesn't freeze its rows.
@@ -628,6 +651,10 @@ func (p *panel) show(page string) {
 
 // refresh rebuilds the page when anything on it changed.
 func (p *panel) refresh() {
+	// Keep the entry and its keyboard focus across scan updates.
+	if p.page == "customApp" && p.shown != "" {
+		return
+	}
 	m := p.t.model()
 	if p.page == "settings" && m.autoUpdate && !m.busy && p.release.due() {
 		p.checkRelease()
@@ -641,12 +668,19 @@ func (p *panel) refresh() {
 	if p.page == "home" && live {
 		key += "|" + uptime(st.Started)
 	}
+	if p.page == "apps" {
+		key = fmt.Sprintf("apps|%t|%v|%s", m.tun, st, modTimes([]string{filepath.Join(p.t.dir, config.AppRoutesFile), filepath.Join(p.t.dir, "state.json")}))
+	}
 	if key == p.shown {
 		return
 	}
 	p.shown = key
 	switch p.page {
-	case "servers":
+	case "apps":
+		obj = p.appRoutes(m.tun, st)
+	case "customApp":
+		obj = p.customApp()
+	case "servers", "appServer":
 		if p.picker != nil {
 			p.picker.update(m)
 			return

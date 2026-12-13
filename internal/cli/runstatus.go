@@ -24,13 +24,16 @@ type runStatus struct {
 	Service bool      `json:"service"`
 	// State is "waiting" (for network, or for another VPN to disconnect)
 	// or "running".
-	State   string `json:"state"`
-	Waiting string `json:"waiting,omitempty"`
-	Mode    string `json:"mode"` // "tun" or "proxy"
-	TUN     string `json:"tun,omitempty"`
-	Via     string `json:"via,omitempty"`
-	Note    string `json:"note,omitempty"`
-	Server  string `json:"server,omitempty"`
+	State       string `json:"state"`
+	Waiting     string `json:"waiting,omitempty"`
+	Mode        string `json:"mode"` // "tun" or "proxy"
+	AppRevision string `json:"app_revision,omitempty"`
+	AppCount    int    `json:"app_count,omitempty"`
+	BlockedApps int    `json:"blocked_apps,omitempty"`
+	TUN         string `json:"tun,omitempty"`
+	Via         string `json:"via,omitempty"`
+	Note        string `json:"note,omitempty"`
+	Server      string `json:"server,omitempty"`
 	// Auto: the server is replaced when it stops working ("use --fastest").
 	Auto  bool   `json:"auto,omitempty"`
 	Socks string `json:"socks,omitempty"`
@@ -80,6 +83,7 @@ func describeRun(e *env, o runOptions, state, waiting string) runStatus {
 	st.Auto = o.autoSwitching(e)
 	if o.tunName != "" {
 		st.Mode, st.TUN = "tun", o.tunName
+		st.AppRevision, st.AppCount, st.BlockedApps = e.apps.Revision(), len(e.apps), e.blockedApps
 		st.Via, _ = netif.Physical(o.tunName)
 	} else if iface, note := e.outboundInterface(); note != "" {
 		st.Note = note

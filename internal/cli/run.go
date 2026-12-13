@@ -46,10 +46,6 @@ type runOptions struct {
 	service bool
 	// tunName is chosen once per run so reloads reuse the same interface.
 	tunName string
-	// tunListen is the main instance's loopback SOCKS address the TUN front
-	// forwards to, and tunLogin the per-run login it uses there.
-	tunListen string
-	tunLogin  engine.Account
 	// pick is where auto-switching moved when it couldn't save that to
 	// state.json.
 	pick *autoPick
@@ -72,7 +68,7 @@ Use "proxy-router stop" to stop the background proxy and "proxy-router logs -f"
 to follow its output.
 
 While running, proxy-router reloads automatically when the rules file,
-config.yaml or the selected server ("proxy-router use") changes, and on
+TUN app routes, config.yaml or the selected server changes, and on
 SIGHUP. Subscriptions are refreshed every update_interval.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -103,12 +99,6 @@ SIGHUP. Subscriptions are refreshed every update_interval.`,
 	return cmd
 }
 
-// buildCurrent loads everything from disk and builds the Xray config.
-func buildCurrent(o runOptions) (*env, map[string]any, error) {
-	e, xc, _, err := buildCurrentNotes(o)
-	return e, xc, err
-}
-
 func buildCurrentNotes(o runOptions) (*env, map[string]any, []string, error) {
 	e, err := load()
 	if err != nil {
@@ -127,12 +117,21 @@ func buildCurrentNotes(o runOptions) (*env, map[string]any, []string, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	var appNotes []string
+	if o.tunName != "" {
+		apps, err := config.LoadAppRoutes(e.cfg.Dir())
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		rules, appNotes = apps.Apply(rules, e.state)
+		e.apps, e.blockedApps = apps, len(appNotes)
+	}
 	own, err := e.ownOptions(o)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	plan := engine.Plan{Config: e.cfg, Rules: rules, State: e.state, Interface: own.Interface,
-		Resolve: own.Resolve, TUNListen: o.tunListen, TUNAccount: o.tunLogin}
+		Resolve: own.Resolve, TUNName: o.tunName}
 	if plan.Server, err = o.serverOverride(e); err != nil {
 		return nil, nil, nil, err
 	}
@@ -147,7 +146,7 @@ func buildCurrentNotes(o runOptions) (*env, map[string]any, []string, error) {
 		// The kill switch recognizes proxy-router's own connections by it.
 		engine.MarkSockets(xc, own.Mark)
 	}
-	return e, xc, notes, nil
+	return e, xc, append(notes, appNotes...), nil
 }
 
 // ownOptions sets up proxy-router's own connections to servers like the
@@ -383,7 +382,6 @@ func run(ctx context.Context, o runOptions) error {
 
 	// tunOpts is what tun.Up last applied.
 	var tunOpts tun.Options
-	release := func() {}
 	if o.tun {
 		if err := tun.RequireRoot(); err != nil {
 			return err
@@ -400,15 +398,6 @@ func run(ctx context.Context, o runOptions) error {
 				return err
 			}
 		}
-		// Hold the port until the main instance takes it, so no other
-		// program can grab it meanwhile and receive the TUN's traffic.
-		reserved, err := freeLoopback()
-		if err != nil {
-			return err
-		}
-		defer reserved.Close()
-		o.tunListen, o.tunLogin = reserved.Addr().String(), engine.NewAccount()
-		release = func() { reserved.Close() }
 	}
 	e, xc, notes, err := buildCurrentNotes(o)
 	if err != nil {
@@ -421,20 +410,13 @@ func run(ctx context.Context, o runOptions) error {
 		fmt.Fprintln(os.Stderr, "note:", n)
 	}
 
-	// The front must start before the main instance: Xray keeps the DNS
-	// client and outbound manager in process-wide globals, and the instance
-	// created last owns them. They have to be the main instance's (its DNS
-	// settings, its chain helpers), so it also re-takes them on each reload.
+	var device *engine.TUNDevice
 	if o.tunName != "" {
-		fc, err := engine.BuildTUNFront(o.tunName, e.cfg.TUN.MTU, o.tunListen, o.tunLogin)
-		if err != nil {
-			return err
-		}
-		front, err := engine.Start(fc)
+		device, err = engine.OpenTUN(o.tunName, e.cfg.TUN.MTU)
 		if err != nil {
 			return fmt.Errorf("TUN: %w", err)
 		}
-		defer front.Close()
+		defer device.Close()
 	}
 
 	// Auto-switching watches the connections the main instance opens for
@@ -445,11 +427,15 @@ func run(ctx context.Context, o runOptions) error {
 	watch := engine.WatchOutbound("proxy")
 	defer watch.Stop()
 
-	// The main instance restarts on every config change; in TUN mode a
-	// separate front instance owns the TUN device and the routes for the
-	// whole run (Xray can't hand a TUN device over between instances).
+	// Keep the device and OS routes while replacing the routing engine.
 	start := func(xc map[string]any) (*core.Instance, error) {
-		inst, err := engine.Start(xc)
+		var inst *core.Instance
+		var err error
+		if device != nil {
+			inst, err = device.Start(xc)
+		} else {
+			inst, err = engine.Start(xc)
+		}
 		if err == nil {
 			watch.WatchPool(inst)
 		}
@@ -458,12 +444,14 @@ func run(ctx context.Context, o runOptions) error {
 	stop := func(inst *core.Instance) {
 		if inst != nil {
 			watch.WatchPool(nil)
+			if device != nil {
+				device.Detach()
+			}
 			inst.Close()
 		}
 	}
 
 	raw, _ := json.Marshal(xc)
-	release()
 	inst, err := start(xc)
 	if err != nil {
 		return err
@@ -524,6 +512,9 @@ func run(ctx context.Context, o runOptions) error {
 		filepath.Join(e.cfg.Dir(), "config.yaml"),
 		filepath.Join(e.cfg.Dir(), "state.json"),
 		e.rulesPath(o),
+	}
+	if o.tunName != "" {
+		watched = append(watched, filepath.Join(e.cfg.Dir(), config.AppRoutesFile))
 	}
 	// Re-check files and, with bind_interface: auto, which interface to use
 	// (another VPN starting/stopping, Wi-Fi <-> Ethernet).
@@ -607,6 +598,7 @@ func run(ctx context.Context, o runOptions) error {
 		installed = ch
 	}
 
+	appliedApps := e.apps.Revision()
 	// gen counts main instances, so a health check that went through one
 	// that has since been replaced is ignored.
 	gen := 0
@@ -619,7 +611,7 @@ func run(ctx context.Context, o runOptions) error {
 		// Whether or not the instance restarts, the selection may have
 		// changed.
 		defer func() { sw.follow(o, gen) }()
-		_, next, err := buildCurrent(o)
+		ne, next, notes, err := buildCurrentNotes(o)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s: not reloading: %v\n", reason, err)
 			if !force {
@@ -629,7 +621,14 @@ func run(ctx context.Context, o runOptions) error {
 		}
 		nextRaw, _ := json.Marshal(next)
 		if bytes.Equal(raw, nextRaw) && !force {
+			if ne.apps.Revision() != appliedApps {
+				writeRunStatus(dir, describeRun(ne, o, "running", ""))
+				appliedApps = ne.apps.Revision()
+			}
 			return
+		}
+		for _, note := range notes {
+			fmt.Fprintln(os.Stderr, "note:", note)
 		}
 		// Ports must be free before the new instance can bind them.
 		stop(inst)
@@ -647,7 +646,8 @@ func run(ctx context.Context, o runOptions) error {
 		}
 		inst, raw = newInst, nextRaw
 		fmt.Printf("%s reloaded (%s)\n", time.Now().Format(time.TimeOnly), reason)
-		if ne, err := load(); err == nil {
+		if ne != nil {
+			appliedApps = ne.apps.Revision()
 			printStatus(ne, o)
 			writeRunStatus(dir, describeRun(ne, o, "running", ""))
 		}
@@ -737,14 +737,6 @@ func serveOutside(tunName string) (io.Closer, error) {
 		return phys, nil
 	}
 	return tun.ServeOutside(outsidePath(), uid, physical)
-}
-
-// freeLoopback reserves an unused 127.0.0.1 TCP port; close the listener
-// right before binding the port for real. Something could still take it in
-// between (or while a reload restarts the main instance), but then the
-// main instance fails to start and run exits, which stops the TUN.
-func freeLoopback() (net.Listener, error) {
-	return net.Listen("tcp", "127.0.0.1:0")
 }
 
 // checkPorts fails early, naming the culprit, if a listen address is taken
@@ -913,8 +905,6 @@ func configCmd() *cobra.Command {
 				if runtime.GOOS != "darwin" {
 					o.tunName = "prtun0"
 				}
-				o.tunListen = "127.0.0.1:10807" // placeholder; run picks a free port
-				o.tunLogin = engine.NewAccount()
 			}
 			_, xc, notes, err := buildCurrentNotes(o)
 			if err != nil {

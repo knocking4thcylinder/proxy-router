@@ -1,13 +1,11 @@
 package engine
 
 import (
-	"context"
-	"fmt"
+	"net"
 	"testing"
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/core"
 	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
@@ -26,30 +24,17 @@ func TestTUNDNSResponses(t *testing.T) {
 		"hosts":   map[string]any{"site.example": []string{"192.0.2.10", "2001:db8::10"}},
 		"servers": []string{"tcp+local://127.0.0.1:1"},
 	}
-	tunAddr := fmt.Sprintf("127.0.0.1:%d", freePort(t, false))
-	login := NewAccount()
-	xc, _, err := Build(Plan{Config: cfg, Rules: rules, State: &config.State{}, TUNListen: tunAddr, TUNAccount: login})
+	xc, _, err := Build(Plan{Config: cfg, Rules: rules, State: &config.State{}, TUNName: "testtun0"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	main, err := Start(xc)
+	var device TUNDevice
+	main, err := device.Start(xc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { main.Close() })
-
-	frontConfig, err := BuildTUNFront("testtun0", 1500, tunAddr, login)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Inject the DNS packets at the front's dispatcher so the test can
-	// exercise the real SOCKS hop without creating a system TUN device.
-	delete(frontConfig, "inbounds")
-	front, err := Start(frontConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { front.Close() })
+	defer main.Close()
+	defer device.Detach()
 
 	for _, tc := range []struct {
 		name string
@@ -61,16 +46,12 @@ func TestTUNDNSResponses(t *testing.T) {
 		{"HTTPS", dnsmessage.TypeHTTPS, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			dest := xnet.UDPDestination(xnet.ParseAddress(tun.DNSServer), 53)
-			conn, err := core.Dial(ctx, front, dest)
-			if err != nil {
-				t.Fatal(err)
-			}
+			// One packet in each direction through the real TUN handler.
+			left, conn := net.Pipe()
+			defer left.Close()
 			defer conn.Close()
-			stop := context.AfterFunc(ctx, func() { conn.Close() })
-			defer stop()
+			conn.SetDeadline(time.Now().Add(3 * time.Second))
+			go device.HandleConnection(testPacketConn{left}, xnet.UDPDestination(xnet.ParseAddress(tun.DNSServer), 53))
 			query := dnsmessage.Message{
 				Header:    dnsmessage.Header{ID: 123, RecursionDesired: true},
 				Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName("site.example."), Type: tc.kind, Class: dnsmessage.ClassINET}},
@@ -101,4 +82,10 @@ func TestTUNDNSResponses(t *testing.T) {
 			}
 		})
 	}
+}
+
+type testPacketConn struct{ net.Conn }
+
+func (testPacketConn) RemoteAddr() net.Addr {
+	return &net.UDPAddr{IP: net.IPv4(198, 18, 0, 1), Port: 12345}
 }

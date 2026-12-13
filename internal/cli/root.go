@@ -120,8 +120,10 @@ in TUN mode); "stop", "restart", "status" and "logs" control it. "run" also star
 
 // env bundles loaded config and state for commands.
 type env struct {
-	cfg   *config.Config
-	state *config.State
+	cfg         *config.Config
+	state       *config.State
+	apps        config.AppRoutes // loaded only when building a TUN configuration
+	blockedApps int
 }
 
 // configDir is --dir, or the default config directory. As root it has to

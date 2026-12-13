@@ -70,7 +70,7 @@ func TestPfRules(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, rs)
 		}
 	}
-	// The TUN front and user-facing SOCKS/HTTP listeners use loopback.
+	// The user-facing SOCKS/HTTP listeners use loopback.
 	// Its exception must cover SYNs and replies in either direction,
 	// without creating PF states that can drop the local second pass.
 	if !strings.HasPrefix(rs, "pass quick on lo0 all no state\n") {
