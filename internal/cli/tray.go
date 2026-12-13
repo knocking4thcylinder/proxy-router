@@ -39,7 +39,7 @@ import (
 var trayIcons embed.FS
 
 func trayCmd() *cobra.Command {
-	var foreground, allow bool
+	var foreground, allow, handoff bool
 	cmd := &cobra.Command{
 		Use:   "tray",
 		Short: "Show a tray icon (menu bar icon on macOS) to control proxy-router",
@@ -83,7 +83,16 @@ menu. --foreground keeps it attached to the terminal instead.`,
 			if exe, err = filepath.EvalSymlinks(exe); err != nil {
 				return err
 			}
-			if err := lockTray(dir); err != nil {
+			var ready *os.File
+			if handoff {
+				if !foreground {
+					return errors.New("tray handoff requires --foreground")
+				}
+				ready, err = inheritTrayLock(dir)
+				if err != nil {
+					return err
+				}
+			} else if err := lockTray(dir); err != nil {
 				return err
 			}
 			if !foreground {
@@ -104,7 +113,13 @@ menu. --foreground keeps it attached to the terminal instead.`,
 				return err
 			}
 			go t.watchExecutable(original)
-			systray.Run(t.ready, nil)
+			systray.Run(func() {
+				t.ready()
+				if ready != nil {
+					_, _ = ready.Write([]byte{1})
+					ready.Close()
+				}
+			}, nil)
 			// The popover belongs to the tray; don't leave it running alone.
 			panelRequest(panelSocket(dir), "quit", nil)
 			return nil
@@ -112,6 +127,8 @@ menu. --foreground keeps it attached to the terminal instead.`,
 	}
 	cmd.Flags().BoolVar(&foreground, "foreground", false, "stay attached to the terminal")
 	if runtime.GOOS == "darwin" {
+		cmd.Flags().BoolVar(&handoff, "tray-handoff", false, "inherit the tray lock and report readiness")
+		_ = cmd.Flags().MarkHidden("tray-handoff")
 		cmd.Flags().BoolVar(&allow, "allow-sudo", false, "as root: let the user connect and disconnect TUN mode without a password (run by the password dialog)")
 		_ = cmd.Flags().MarkHidden("allow-sudo")
 	}
@@ -219,6 +236,10 @@ type trayGroup struct {
 }
 
 func (t *tray) ready() {
+	// Give AppKit an image immediately, even while service queries run.
+	if runtime.GOOS == "darwin" {
+		setTrayIcon("off")
+	}
 	t.refresh()
 	go func() {
 		tick := time.NewTicker(2 * time.Second)

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -187,6 +188,9 @@ func TestTransferStatus(t *testing.T) {
 // Exercise exec in a subprocess so the test never replaces the test runner
 // or starts a desktop tray. The replacement only records its arguments.
 func TestTrayRelaunch(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux re-execs in place")
+	}
 	const key = "PROXY_ROUTER_TRAY_RELAUNCH_TEST"
 	if dir := os.Getenv(key); dir != "" {
 		t1 := &tray{dir: dir, exe: filepath.Join(dir, "replacement")}
@@ -217,5 +221,40 @@ func TestTrayRelaunch(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(dir, "args"))
 	if err != nil || string(b) != "--dir\n"+dir+"\ntray\n--foreground\n" {
 		t.Fatalf("relaunch: %q %v", b, err)
+	}
+}
+
+// Exercise the macOS launch protocol without requiring a window server.
+func TestTrayHandoff(t *testing.T) {
+	const key = "PROXY_ROUTER_TRAY_HANDOFF_TEST"
+	if dir := os.Getenv(key); dir != "" {
+		ready, err := inheritTrayLock(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lockTray(dir); err == nil {
+			t.Fatal("duplicate tray acquired the inherited lock")
+		}
+		if _, err := ready.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		ready.Close()
+		return
+	}
+	dir := t.TempDir()
+	if err := lockTray(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { trayLock.Close(); trayLock = nil }()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTrayHandoff$")
+	cmd.Env = append(os.Environ(), key+"="+dir)
+	if err := startTrayReplacement(cmd, trayLock); err != nil {
+		t.Fatal(err)
+	}
+	if err := startTrayReplacement(exec.Command("sh", "-c", "exit 1"), trayLock); err == nil {
+		t.Fatal("accepted child exit without readiness")
+	}
+	if err := lockTray(dir); err == nil {
+		t.Fatal("failed handoff released the original tray lock")
 	}
 }
