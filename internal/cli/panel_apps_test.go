@@ -248,7 +248,7 @@ func TestServicePicker(t *testing.T) {
 	p.show("customApp")
 	w.Show()
 	tap := func(x, y float32) { test.TapCanvas(w.Canvas(), fyne.NewPos(x, y)) }
-	tap(165, 80)
+	tap(210, 80)
 	if p.appDraft.kind != domainMatch {
 		t.Fatal("Services tab")
 	}
@@ -259,7 +259,7 @@ func TestServicePicker(t *testing.T) {
 	}
 	tap(100, 155)
 	p.show("customApp")
-	tap(165, 80)
+	tap(210, 80)
 	p.desktopSearch.SetText("https://Docs.Example.com/file?q=sample#part")
 	tap(85, 215)
 	if p.page != "appServer" || p.appEdit.route.Domain != "docs.example.com" {

@@ -10,4 +10,5 @@ func systemLogName() string { return "" }
 
 func tailSystemLog(n int, follow bool) error { return errNoService }
 
-func systemRunDirOK() bool { return false }
+func systemRunDirOK() bool   { return false }
+func domainCacheDirOK() bool { return false }

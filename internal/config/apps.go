@@ -245,6 +245,10 @@ func (r AppRoute) Resolve(entries []Entry) (Entry, bool) {
 // Apply appends TUN-only rules after explicit user rules and before the
 // default. Custom domains and presets precede networks, then process rules.
 func (a AppRoutes) Apply(base *Rules, state *State) (*Rules, []string) {
+	return a.ApplyCatalog(base, state, nil)
+}
+
+func (a AppRoutes) ApplyCatalog(base *Rules, state *State, catalog AppCatalog) (*Rules, []string) {
 	if len(a) == 0 {
 		return base, nil
 	}
@@ -287,8 +291,11 @@ func (a AppRoutes) Apply(base *Rules, state *State) (*Rules, []string) {
 		case r.Domain != "":
 			rule.Domain = StringList{"domain:" + r.Domain}
 		default:
-			for _, host := range serviceDomains[name] {
-				rule.Domain = append(rule.Domain, "domain:"+host)
+			for _, host := range catalog.Domains(name) {
+				if !strings.HasPrefix(host, "full:") {
+					host = "domain:" + host
+				}
+				rule.Domain = append(rule.Domain, host)
 			}
 		}
 		out.Rules = append(out.Rules, rule)

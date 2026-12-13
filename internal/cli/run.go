@@ -85,7 +85,7 @@ SIGHUP. Subscriptions are refreshed every update_interval.`,
 	cmd.Flags().StringVarP(&o.rules, "rules", "r", "", "routing rules file (default from config.yaml)")
 	cmd.Flags().StringVarP(&o.server, "server", "s", "", "server to use for this run instead of the selected one")
 	cmd.Flags().BoolVar(&o.systemProxy, "system-proxy", false, "point the system proxy settings at proxy-router while running (macOS)")
-	cmd.Flags().BoolVar(&o.noUpdate, "no-update", false, "don't refresh subscriptions")
+	cmd.Flags().BoolVar(&o.noUpdate, "no-update", false, "don't refresh subscriptions or service domain lists")
 	cmd.Flags().CountVarP(&o.verbose, "verbose", "v", "log every connection and its route; -vv also logs why connections fail")
 	cmd.Flags().BoolVar(&o.tun, "tun", false, "capture all system traffic with a TUN interface (needs sudo; same as tun.enabled)")
 	cmd.Flags().BoolVar(&o.noTUN, "no-tun", false, "don't use TUN mode even if tun.enabled is set")
@@ -123,7 +123,7 @@ func buildCurrentNotes(o runOptions) (*env, map[string]any, []string, error) {
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		rules, appNotes = apps.Apply(rules, e.state)
+		rules, appNotes = apps.ApplyCatalog(rules, e.state, loadCatalog(domainCachePath()))
 		e.apps, e.blockedApps = apps, len(appNotes)
 	}
 	own, err := e.ownOptions(o)
@@ -514,7 +514,7 @@ func run(ctx context.Context, o runOptions) error {
 		e.rulesPath(o),
 	}
 	if o.tunName != "" {
-		watched = append(watched, filepath.Join(e.cfg.Dir(), config.AppRoutesFile))
+		watched = append(watched, filepath.Join(e.cfg.Dir(), config.AppRoutesFile), domainCachePath())
 	}
 	// Re-check files and, with bind_interface: auto, which interface to use
 	// (another VPN starting/stopping, Wi-Fi <-> Ethernet).
@@ -553,6 +553,9 @@ func run(ctx context.Context, o runOptions) error {
 		go func() { refreshed <- refreshStale(refreshCtx) }()
 	}
 	if !o.noUpdate {
+		if o.tunName != "" {
+			go domainUpdateLoop(refreshCtx, dir)
+		}
 		refresh()
 	}
 

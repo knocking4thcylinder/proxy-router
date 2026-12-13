@@ -31,12 +31,18 @@ func (p *panel) processLabel(process string) string {
 	if strings.EqualFold(filepath.Ext(base), ".app") {
 		return strings.TrimSuffix(base, filepath.Ext(base))
 	}
+	if filepath.IsAbs(process) && !strings.HasSuffix(process, "/") {
+		return commandLabel(process)
+	}
 	return process
 }
 
-func (p *panel) desktopAppRow(app desktopApp) fyne.CanvasObject {
-	fallback := rounded(pSeg, pNone, 7, container.NewCenter(processMatch.icon(17)))
-	icon := container.NewGridWrap(fyne.NewSize(27, 27), p.processIcon(app.Process, fallback))
+func (p *panel) desktopAppRow(app desktopApp, kind appMatch) fyne.CanvasObject {
+	var glyph fyne.CanvasObject = rounded(pSeg, pNone, 7, container.NewCenter(kind.icon(17)))
+	if kind == processMatch {
+		glyph = p.processIcon(app.Process, glyph)
+	}
+	icon := container.NewGridWrap(fyne.NewSize(27, 27), glyph)
 	desc := container.NewVBox(fitText(app.Name, 214, 13, pText, true), gap(2), fitText(strings.TrimSuffix(app.Process, "/"), 214, 11, pMute, false))
 	return pad(8, 8, 11, 11, container.NewHBox(container.NewCenter(icon), gap(11), container.NewCenter(desc), layout.NewSpacer(), panelChevron()))
 }
@@ -59,9 +65,16 @@ func (s *desktopSearch) TypedKey(k *fyne.KeyEvent) {
 }
 
 func (p *panel) desktopPicker(search *desktopSearch) fyne.CanvasObject {
+	kind := p.appDraft.kind
+	apps, discover := &p.desktopApps, listDesktopApps
+	heading, noun := "INSTALLED APPS", "apps"
+	if kind == commandMatch {
+		apps, discover = &p.commands, listCommands
+		heading, noun = "CLI EXECUTABLES", "commands"
+	}
 	var matches []desktopApp
 	selectApp := func(app desktopApp) {
-		edit, err := (appRouteDraft{kind: processMatch, value: app.Process}).edit()
+		edit, err := (appRouteDraft{kind: kind, value: app.Process}).edit()
 		if err == nil {
 			p.chooseMatch(edit)
 		}
@@ -70,7 +83,7 @@ func (p *panel) desktopPicker(search *desktopSearch) fyne.CanvasObject {
 		return container.NewStack(container.NewGridWrap(fyne.NewSize(1, 54), gap(1)))
 	}, func(i int, obj fyne.CanvasObject) {
 		cell := obj.(*fyne.Container)
-		cell.Objects = []fyne.CanvasObject{p.desktopAppRow(matches[i])}
+		cell.Objects = []fyne.CanvasObject{p.desktopAppRow(matches[i], kind)}
 		cell.Refresh()
 	})
 	list.HideSeparators = true
@@ -80,22 +93,29 @@ func (p *panel) desktopPicker(search *desktopSearch) fyne.CanvasObject {
 			selectApp(matches[i])
 		}
 	}
-	empty := txt("Finding installed apps…", 12, pMute, false, false)
+	empty := txt("Finding installed "+noun+"…", 12, pMute, false, false)
 	refresh := func(q string) {
 		matches = nil
-		terms := strings.Fields(strings.ToLower(q))
-		for _, app := range p.desktopApps {
-			text := strings.ToLower(app.Name + " " + app.Process)
+		normalize := func(s string) string {
+			s = strings.ToLower(s)
+			if kind == commandMatch {
+				s = strings.ReplaceAll(s, "-", " ")
+			}
+			return s
+		}
+		terms := strings.Fields(normalize(q))
+		for _, app := range *apps {
+			text := normalize(app.Name + " " + app.Process)
 			if !slices.ContainsFunc(terms, func(t string) bool { return !strings.Contains(text, t) }) {
 				matches = append(matches, app)
 			}
 		}
 		if len(matches) == 0 {
-			empty.Text = "No matching apps"
-			if p.desktopApps == nil {
-				empty.Text = "Finding installed apps…"
-			} else if len(p.desktopApps) == 0 {
-				empty.Text = "No installed apps found"
+			empty.Text = "No matching " + noun
+			if *apps == nil {
+				empty.Text = "Finding installed " + noun + "…"
+			} else if len(*apps) == 0 {
+				empty.Text = "No installed " + noun + " found"
 			}
 			empty.Show()
 			empty.Refresh()
@@ -112,19 +132,20 @@ func (p *panel) desktopPicker(search *desktopSearch) fyne.CanvasObject {
 		}
 	}
 	manual := button("Enter a process name or path", pAccInk, func() {
+		p.appDraft.kind = processMatch
 		p.appDraft.manual = true
 		p.appDraft.value = ""
 		p.show("customApp")
 	})
 	refresh(search.Text)
-	if p.desktopApps == nil {
+	if *apps == nil {
 		go func() {
-			apps := slices.Clone(listDesktopApps())
-			slices.SortFunc(apps, func(a, b desktopApp) int {
+			found := slices.Clone(discover())
+			slices.SortFunc(found, func(a, b desktopApp) int {
 				return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.Process, b.Process))
 			})
 			seen := make(map[string]bool)
-			apps = slices.DeleteFunc(apps, func(a desktopApp) bool {
+			found = slices.DeleteFunc(found, func(a desktopApp) bool {
 				duplicate := seen[a.Process]
 				seen[a.Process] = true
 				return duplicate
@@ -133,12 +154,12 @@ func (p *panel) desktopPicker(search *desktopSearch) fyne.CanvasObject {
 				if p.desktopSearch != search {
 					return
 				}
-				p.desktopApps = append([]desktopApp{}, apps...)
+				*apps = append([]desktopApp{}, found...)
 				refresh(search.Text)
 			})
 		}()
 	}
-	return container.NewVBox(appHeading("INSTALLED APPS"),
+	return container.NewVBox(appHeading(heading),
 		rounded(pCard, pNone, 12, container.NewGridWrap(fyne.NewSize(panelWidth-32, 324), container.NewStack(list, container.NewCenter(empty)))),
 		gap(12), manual)
 }

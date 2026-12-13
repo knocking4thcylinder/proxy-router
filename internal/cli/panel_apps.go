@@ -174,12 +174,17 @@ func (p *panel) appRow(edit appRouteEdit, entries []config.Entry) fyne.CanvasObj
 		kind := domainMatch
 		if r.Process != "" {
 			kind = processMatch
+			if filepath.IsAbs(r.Process) && !strings.HasSuffix(r.Process, "/") {
+				kind = commandMatch
+			}
 		} else if r.IP != "" {
 			kind = ipMatch
 		}
 		icon = rounded(pSeg, pNone, 7, container.NewCenter(kind.icon(16)))
 		if r.Process != "" {
-			icon = p.processIcon(r.Process, icon)
+			if kind == processMatch {
+				icon = p.processIcon(r.Process, icon)
+			}
 			title = fitText(p.processLabel(r.Process), width, 13, pText, true)
 		}
 		title = container.NewVBox(title, gap(2), txt(kind.label, 10.5, pMute, false, false))
@@ -309,10 +314,13 @@ func (p *panel) showAppDomains(name string, domains []string) {
 	var popup *widget.PopUp
 	rows := container.NewVBox()
 	for _, domain := range domains {
+		if host, exact := strings.CutPrefix(domain, "full:"); exact {
+			domain = "= " + host
+		}
 		rows.Add(pad(4, 4, 0, 0, fitText(domain, 245, 12, pText, false)))
 	}
 	list := container.NewGridWrap(fyne.NewSize(260, min(268, rows.MinSize().Height)), container.NewVScroll(rows))
-	content := container.NewVBox(txt(name, 15, pText, true, false), gap(8), txt("Includes these domains and their subdomains.", 11, pMute, false, false), gap(8), list, gap(12), button("Done", pAccInk, func() { popup.Hide() }))
+	content := container.NewVBox(txt(name, 15, pText, true, false), gap(8), txt("Includes subdomains. = means exact host.", 11, pMute, false, false), gap(8), list, gap(12), button("Done", pAccInk, func() { popup.Hide() }))
 	popup = widget.NewModalPopUp(pad(15, 15, 15, 15, content), p.win.Canvas())
 	popup.Show()
 }

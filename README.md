@@ -354,7 +354,14 @@ the route immediately.
   matches the executable name from the desktop launcher. Apps behind
   shared launchers can require manual entry. Linux service permissions
   can also prevent reading socket ownership in `/proc`.
-- **Services** searches the offline catalog by name or domain. Select
+- **CLI** searches native executables on your PATH, in common install
+  directories and in T3's managed tool directories. For Antigravity,
+  search for `antigravity-cli` and choose the T3 or standalone copy you
+  actually run. A rule matches the resolved executable path. If an update
+  changes that path, select the new version. For scripts and launchers,
+  the process that opens the socket may be a shared interpreter or a
+  helper. Selecting that process can affect other commands too.
+- **Services** searches the local catalog by name or domain. Select
   **Domains** on the route picker to inspect a service's domain list.
   For a custom route, type a hostname or paste an HTTP or HTTPS URL.
   Only the hostname is saved. Its subdomains are included.
@@ -378,11 +385,21 @@ and SOCKS clients still use the YAML rules.
 
 Presets match known domains, including `googlevideo.com` for YouTube
 streams and `generativelanguage.googleapis.com` for the Gemini API.
-The YouTube preset includes regional domains, player endpoints and
-video hosts from a bundled [V2Fly domain list](https://github.com/v2fly/domain-list-community/blob/master/data/youtube).
-The list ships with the build. Shared Google sign-in domains are left to
-the normal rules. Xray reads
-hostnames from HTTP, TLS and QUIC when visible. A hidden hostname, an
+While All traffic is running, proxy-router refreshes 44 service lists
+from [V2Fly](https://github.com/v2fly/domain-list-community) every 24 hours.
+The TUN service downloads one public archive in the background, regardless
+of which services you use. It keeps a validated snapshot in
+`service-domains.json` beside the system service binary and retries failed
+downloads hourly. The picker and router use the last valid snapshot, with
+bundled rules for startup and services without a dedicated source.
+The router reloads when active rules change, which can interrupt connections.
+Set `auto_update_domains: false` in `config.yaml` to stop downloads and
+keep the current snapshot. The `--no-update` option also skips downloads.
+
+The lists retain core endpoints and import suffixes and exact hosts
+(marked with `=` in **Domains**). They skip upstream regular expressions,
+keywords and category includes. Shared Google sign-in stays on the normal
+route. Xray reads hostnames from HTTP, TLS and QUIC when visible. A hidden hostname, an
 IP-only connection or an unavailable process identity can prevent a match.
 Routing happens per connection, so requests sharing a connection also
 share its server.

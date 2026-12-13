@@ -203,9 +203,9 @@ func (v *serverPicker) update(m trayModel) {
 			title = p.processLabel(edit.route.Process)
 		}
 		head = container.NewHBox(p.backHeader(title))
-		if domains := config.AppDomains(edit.name); len(domains) > 0 {
+		if len(config.AppDomains(edit.name)) > 0 {
 			head.Add(layout.NewSpacer())
-			head.Add(button("Domains", pAccInk, func() { p.showAppDomains(edit.name, domains) }))
+			head.Add(button("Domains", pAccInk, func() { p.showAppDomains(edit.name, loadCatalog(domainCachePath()).Domains(edit.name)) }))
 			head.Add(gap(14))
 		}
 	}

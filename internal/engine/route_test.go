@@ -270,3 +270,28 @@ func TestAppDirectAndNetworks(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdatedServiceDomains(t *testing.T) {
+	cfg, _ := config.Load(t.TempDir())
+	st := testState(t)
+	apps := config.AppRoutes{"Gemini": {Group: "manual", Server: "USA"}, "YouTube": {Group: "manual", Server: "Netherlands"}}
+	c := config.AppCatalog{"YouTube": {"video.example.org", "full:static.example.org"}}
+	rules, notes := apps.ApplyCatalog(writeRules(t, "default: proxy\n"), st, c)
+	if len(notes) != 0 {
+		t.Fatal(notes)
+	}
+	xc, _, err := Build(Plan{Config: cfg, Rules: rules, State: st, TUNName: "prtun0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := router(t, xc)
+	for host, want := range map[string]string{
+		"video.example.org": "server:Netherlands", "cdn.video.example.org": "server:Netherlands",
+		"static.example.org": "server:Netherlands", "cdn.static.example.org": "proxy",
+		"accounts.google.com": "proxy", "gemini.google.com": "server:USA",
+	} {
+		if got := route("tun", "203.0.113.8:443", host); got != want {
+			t.Errorf("%s reached %s, want %s", host, got, want)
+		}
+	}
+}

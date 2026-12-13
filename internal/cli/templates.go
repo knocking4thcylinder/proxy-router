@@ -34,6 +34,9 @@ access_log: false
 # runs. 0 disables automatic updates.
 update_interval: 12h
 
+# Refresh service domain lists daily while the TUN is running.
+auto_update_domains: true
+
 # Check GitHub for a newer release and install it: the background service
 # updates its own copy and restarts, and the tray updates the binary it runs
 # from. "proxy-router update" does the same by hand. enabled: false or

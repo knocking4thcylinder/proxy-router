@@ -23,6 +23,7 @@ type appMatch struct {
 
 var (
 	domainMatch  = appMatch{"Domain", "Services", "Search services or paste a URL", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2C6 7 6 17 12 22 18 17 18 7 12 2"}
+	commandMatch = appMatch{"CLI", "CLI", "Search commands or paths", "M4 5l7 7-7 7M12 19h8"}
 	processMatch = appMatch{"Desktop app", "Apps", "Search installed apps", "M3 4h18v13H3zM12 17v4M8 21h8"}
 	ipMatch      = appMatch{"IP or subnet", "IP", "203.0.113.8 or 2001:db8::/64", "M3 4h18v6H3zM3 14h18v6H3zM7 7h1M7 17h1"}
 )
@@ -60,7 +61,7 @@ func (d appRouteDraft) edit() (appRouteEdit, error) {
 			return edit, err
 		}
 		edit.name, edit.route.IP = "ip:"+ip, ip
-	case processMatch:
+	case processMatch, commandMatch:
 		if value == "" || strings.ContainsAny(value, "\r\n\x00") {
 			return edit, fmt.Errorf("Enter an executable name or path")
 		}
@@ -76,14 +77,14 @@ func (d appRouteDraft) edit() (appRouteEdit, error) {
 
 func (p *panel) customApp() fyne.CanvasObject {
 	d := p.appDraft
-	tabs := container.NewGridWithColumns(3)
-	for _, m := range []appMatch{processMatch, domainMatch, ipMatch} {
+	tabs := container.NewGridWithColumns(4)
+	for _, m := range []appMatch{processMatch, commandMatch, domainMatch, ipMatch} {
 		active := m == d.kind
 		ink, bg := pMute, pNone
 		if active {
 			ink, bg = pText, pSeg
 		}
-		line := container.NewHBox(panelGlyph("tab-"+m.tab, m.path, ink, 15), gap(6), txt(m.tab, 12, ink, active, false))
+		line := txt(m.tab, 12, ink, active, false)
 		tabs.Add(newTap(rounded(bg, pNone, 8, pad(9, 9, 0, 0, container.NewCenter(line))), func() {
 			if active && !d.manual {
 				return
@@ -107,7 +108,7 @@ func (p *panel) customApp() fyne.CanvasObject {
 	}), search)
 	body := container.NewVBox(p.backHeader("Add route"), gap(9), rounded(pInset, pNone, 12, pad(4, 4, 4, 4, tabs)),
 		gap(12), rounded(pInset, pLine, 11, pad(4, 4, 1, 1, field)), gap(14))
-	if d.kind == processMatch && !d.manual {
+	if (d.kind == processMatch || d.kind == commandMatch) && !d.manual {
 		body.Add(p.desktopPicker(search))
 	} else {
 		body.Add(p.addressPicker(search))
@@ -130,6 +131,10 @@ func (p *panel) chooseMatch(edit appRouteEdit) {
 func (p *panel) addressPicker(search *desktopSearch) fyne.CanvasObject {
 	d := p.appDraft
 	content := container.NewVBox()
+	var catalog config.AppCatalog
+	if d.kind == domainMatch {
+		catalog = loadCatalog(domainCachePath())
+	}
 	var matches []appRouteEdit
 	refresh := func(q string) {
 		d.value = q
@@ -160,8 +165,9 @@ func (p *panel) addressPicker(search *desktopSearch) fyne.CanvasObject {
 			names := config.AppPresets()
 			names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(quickServices, n) })
 			for _, name := range slices.Concat(quickServices, names) {
-				domains := config.AppDomains(name)
-				if !strings.Contains(strings.ToLower(name+" "+strings.Join(domains, " ")), query) {
+				domains := catalog.Domains(name)
+				if !strings.Contains(strings.ToLower(name+" "+strings.Join(domains, " ")), query) &&
+					!slices.ContainsFunc(domains, func(suffix string) bool { return strings.HasSuffix(query, "."+suffix) }) {
 					continue
 				}
 				summary := domains[0]

@@ -175,6 +175,7 @@ type panel struct {
 	appEdit       *appRouteEdit
 	appDraft      *appRouteDraft
 	desktopApps   []desktopApp
+	commands      []desktopApp
 	desktopSearch *desktopSearch
 	appIcons      map[string]fyne.Resource
 	prefs         pickerPrefs
