@@ -271,8 +271,8 @@ default, every 24 hours:
 
 - the background service installs a newer release into its own copy and
   restarts (no password; it already runs as root in TUN mode);
-- the tray installs it over the binary it runs from (the running tray keeps
-  the old build until it restarts).
+- the tray replaces its executable and relaunches automatically. On macOS,
+  the updated tray starts in a fresh process to recreate the menu bar item.
 
 Neither touches a local build (`dev-<commit>`). `channel: auto` (the
 default) follows the binary: stable installs get releases, nightly installs

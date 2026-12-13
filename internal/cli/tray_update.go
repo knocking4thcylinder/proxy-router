@@ -120,13 +120,11 @@ func (t *tray) watchExecutable(original os.FileInfo) {
 		if err != nil {
 			continue
 		}
-		args := []string{"--dir", t.dir, "tray", "--foreground"}
 		if runtime.GOOS == "darwin" {
-			cmd := exec.Command(t.exe, append(args, "--tray-handoff")...)
-			err = startTrayReplacement(cmd, trayLock)
+			err = t.startReplacement()
 		} else {
 			panelRequest(panelSocket(t.dir), "quit", nil)
-			err = unix.Exec(t.exe, append([]string{t.exe}, args...), os.Environ())
+			err = unix.Exec(t.exe, []string{t.exe, "--dir", t.dir, "tray", "--foreground"}, os.Environ())
 		}
 		lock.Close()
 		if err == nil {
@@ -136,6 +134,11 @@ func (t *tray) watchExecutable(original os.FileInfo) {
 		t.actionFailed("Restart tray", fmt.Sprintf("Could not relaunch tray: %v", err), err)
 		return
 	}
+}
+
+func (t *tray) startReplacement() error {
+	cmd := exec.Command(t.exe, "--dir", t.dir, "tray", "--foreground", "--tray-handoff")
+	return startTrayReplacement(cmd, trayLock)
 }
 
 // ExtraFiles shares the locked file description across both processes until
