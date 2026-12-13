@@ -198,6 +198,7 @@ type trayModel struct {
 	tun        bool
 	needRoot   bool // stopping, or starting in the shown mode, needs root
 	outdated   bool
+	autoUpdate bool
 	groups     []trayGroup
 	selGroup   string
 	selName    string
@@ -363,6 +364,7 @@ func (t *tray) model() trayModel {
 	if err != nil {
 		m.configErr = err.Error()
 	} else {
+		m.autoUpdate = e.cfg.AutoUpdate.Enabled
 		for _, sub := range e.state.Subscriptions {
 			g := trayGroup{name: sub.Name, subscription: true}
 			for _, s := range sub.Servers {
@@ -511,7 +513,7 @@ func (t *tray) build(m trayModel) {
 	}
 	systray.AddSeparator()
 
-	t.onClick(systray.AddMenuItem("Update App and Services", "Check for updates and relaunch the tray after installation"), m.busy, func() { t.manualUpdate(m.outdated) })
+	t.onClick(systray.AddMenuItem("Check for Updates", "Check for updates and relaunch the tray after installation"), m.busy, func() { t.manualUpdate(m.outdated) })
 	more := systray.AddMenuItem("More", "")
 	t.onClick(more.AddSubMenuItem("Edit Routing Rules", ""), false, func() {
 		path := filepath.Join(t.dir, "routing.yaml")

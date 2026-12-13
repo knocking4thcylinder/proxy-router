@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"image/color"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
-	"strings"
 )
 
 func uptime(start time.Time) string {
@@ -121,7 +122,7 @@ func (p *panel) home(m trayModel, st runStatus, live bool) fyne.CanvasObject {
 		body.Add(p.actionErrBanner(m))
 		body.Add(gap(10))
 	}
-	body.Add(newTap(rounded(pCard, pLine, 13, pad(12, 12, 11, 11, p.serverRow(m))), func() { p.show("servers") }))
+	body.Add(newTap(pad(10, 10, 6, 6, p.serverRow(m)), func() { p.show("servers") }))
 	if !m.foreground {
 		body.Add(gap(12))
 		body.Add(rounded(pInset, pNone, 12, pad(4, 4, 4, 4, p.modeSwitch(m))))
@@ -131,50 +132,88 @@ func (p *panel) home(m trayModel, st runStatus, live bool) fyne.CanvasObject {
 
 func (p *panel) serverRow(m trayModel) fyne.CanvasObject {
 	if m.selName == "" {
-		return container.NewHBox(txt("Choose a server", 14, pText, true, false), layout.NewSpacer(), imageOf(theme.NavigateNextIcon(), 16))
+		return container.NewHBox(txt("Choose a server", 14, pText, true, false), layout.NewSpacer(), panelChevron())
 	}
+	const width = panelWidth - 2*(16+6)
 	flag, name := panelLabel(m.selName)
+	icon := panelGlyph("globe", "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M16 12a4 10 0 1 1-8 0a4 10 0 1 1 8 0M3 9h18M3 15h18", pMute, 17)
+	if flag != "" {
+		icon = imageBytes(flagIcon(flag), 17)
+	}
+	title := container.NewHBox(icon, gap(7), fitText(name, width-17-7-6-14, 13.5, pText, true),
+		layout.NewSpacer(), gap(6), panelChevron())
+
 	sub := m.selGroup + " · Change server"
 	if m.auto || m.autoSet {
 		sub = m.selGroup + " · Auto-switch"
 	}
-	right := container.NewHBox(container.NewCenter(p.latency(m.selGroup, m.selName, 11)), gap(7), imageOf(theme.NavigateNextIcon(), 16))
-	width := max(80, 244-right.MinSize().Width)
-	return container.NewHBox(container.NewCenter(imageBytes(flagIcon(flag), 23)), gap(10), container.NewVBox(fitText(name, width, 13.5, pText, true), gap(2), fitText(sub, width, 11.5, pMute, false)), layout.NewSpacer(), right)
+	detail := p.serverStats(m.selGroup, m.selName)
+	detail.Objects = append([]fyne.CanvasObject{
+		fitText(sub, width-detail.MinSize().Width-8, 10.5, pMute, false), gap(8), layout.NewSpacer(),
+	}, detail.Objects...)
+	return container.NewVBox(title, gap(6), detail)
 }
 
-func sectionLabel(s string) fyne.CanvasObject {
-	return pad(0, 0, 4, 0, txt(s, 10.5, pDim, true, false))
+func panelChevron() fyne.CanvasObject {
+	return panelGlyph("next", "M9 5l7 7-7 7", pMute, 14)
 }
 
-func settingsCard(rows ...fyne.CanvasObject) fyne.CanvasObject {
-	var items []fyne.CanvasObject
-	for _, r := range rows {
-		if r == nil {
-			continue
-		}
-		if len(items) > 0 {
-			items = append(items, pad(0, 0, 12, 12, hline()))
-		}
-		items = append(items, r)
+func panelGlyph(name, path string, fg color.Color, size float32) fyne.CanvasObject {
+	c := color.NRGBAModel.Convert(fg).(color.NRGBA)
+	ink := fmt.Sprintf("%02x%02x%02x", c.R, c.G, c.B)
+	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="%s" fill="none" stroke="#%s" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`, path, ink)
+	img := canvas.NewImageFromResource(fyne.NewStaticResource(name+ink+".svg", []byte(svg)))
+	img.FillMode = canvas.ImageFillContain
+	img.SetMinSize(fyne.NewSize(size, size))
+	return img
+}
+
+func serverMetric(icon fyne.CanvasObject, value string) *fyne.Container {
+	number, unit, _ := strings.Cut(value, " ")
+	return container.NewHBox(icon, gap(3), txt(number, 10.5, pText, true, false), gap(3), txt(unit, 10, pMute, false, false))
+}
+
+func (p *panel) serverStats(group, name string) *fyne.Container {
+	const download = "M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3"
+	r, ok := p.result(group, name)
+	switch {
+	case !ok:
+		return container.NewHBox(txt("…", 10.5, pDim, false, false))
+	case r.Err != nil:
+		return container.NewHBox(txt(failure(r.Err), 10.5, pBad, false, false))
 	}
-	return rounded(pCard, pLine, 12, container.NewVBox(items...))
+	pulse := panelGlyph("pulse", "M2 12h5l3-9 4 18 3-9h5", p.latencyColor(r.Latency), 13)
+	latency := serverMetric(pulse, fmt.Sprintf("%d ms", r.Latency.Milliseconds()))
+	var speed fyne.CanvasObject
+	switch {
+	case r.Speed > 0:
+		speed = serverMetric(panelGlyph("download", download, speedColor(r.Speed), 13), speedText(r.Speed))
+	case r.SpeedErr != nil:
+		speed = container.NewHBox(panelGlyph("download", download, pBad, 13), gap(3), txt(speedNote(r.SpeedErr), 10.5, pBad, false, false))
+	default:
+		return latency
+	}
+	return container.NewHBox(speed, gap(10), layout.NewSpacer(), latency)
+}
+
+func settingsSection(title string, rows ...fyne.CanvasObject) fyne.CanvasObject {
+	label := pad(0, 0, 0, 10, txt(title, 10.5, pDim, true, false))
+	rule := container.NewVBox(layout.NewSpacer(), hline(), layout.NewSpacer())
+	header := container.NewBorder(nil, nil, label, nil, rule)
+	return container.NewVBox(gap(10), pad(0, 2, 6, 6, header), container.NewVBox(rows...))
 }
 
 func settingsRow(icon fyne.Resource, iconColor fyne.ThemeColorName, title, sub string, right fyne.CanvasObject, f func()) fyne.CanvasObject {
-	var rightW float32
-	if right != nil {
-		rightW = right.MinSize().Width
-	}
-	width := max(80, 240-rightW)
-	text := container.NewVBox(fitText(title, width, 13, pText, true))
-	if sub != "" {
-		text.Add(gap(1))
-		text.Add(fitText(sub, width, 11, pMute, false))
-	}
-	left := container.NewHBox(container.NewCenter(tintedIcon(icon, iconColor, 17)), gap(10), container.NewCenter(text))
-	row := container.NewBorder(nil, nil, left, container.NewCenter(right))
-	return newTap(pad(10, 10, 12, 12, row), f)
+	row := settingsContent(tintedIcon(icon, iconColor, 17), title, sub, right)
+	return newTap(pad(9, 9, 6, 6, row), f)
+}
+
+func settingsContent(icon fyne.CanvasObject, title, sub string, right fyne.CanvasObject) fyne.CanvasObject {
+	const width = panelWidth - 2*(16+6)
+	top := container.NewHBox(icon, gap(7),
+		fitText(title, width-17-7-6-right.MinSize().Width, 13.5, pText, true),
+		layout.NewSpacer(), gap(6), right)
+	return container.NewVBox(top, gap(3), fitText(sub, width, 10.5, pMute, false))
 }
 
 func (p *panel) copyProxyAddr(addr string) {
@@ -203,27 +242,7 @@ func (p *panel) copyProxyAddr(addr string) {
 
 func (p *panel) settings(m trayModel) fyne.CanvasObject {
 	head := p.backHeader("Settings")
-	title, sub := "Update app and services", version()
-	if m.busy {
-		title = m.status
-	}
-	if m.actionErr != "" {
-		sub = firstLine(m.actionErr)
-	}
-	body := container.NewVBox(
-		head,
-		gap(6),
-		settingsCard(settingsRow(theme.DownloadIcon(), theme.ColorNameHyperlink, title, sub, imageOf(theme.NavigateNextIcon(), 16), func() {
-			if !m.busy {
-				p.t.manualUpdate(m.outdated)
-				p.refresh()
-			}
-		})),
-		gap(12),
-		sectionLabel("FAILOVER"),
-		gap(5),
-		rounded(pCard, pLine, 12, pad(11, 11, 12, 12, p.switches(m))),
-	)
+	body := container.NewVBox(head, settingsSection("FAILOVER", pad(10, 10, 6, 6, p.switches(m))))
 
 	p.mu.Lock()
 	copied := p.copiedAddr
@@ -245,12 +264,9 @@ func (p *panel) settings(m trayModel) fyne.CanvasObject {
 				)
 			}
 			row := container.NewBorder(nil, nil, txt(a.label, 13, pText, true, false), right)
-			rows = append(rows, newTap(pad(10, 10, 12, 12, row), func() { p.copyProxyAddr(a.addr) }))
+			rows = append(rows, newTap(pad(10, 10, 6, 6, row), func() { p.copyProxyAddr(a.addr) }))
 		}
-		body.Add(gap(12))
-		body.Add(sectionLabel("LOCAL PROXIES"))
-		body.Add(gap(5))
-		body.Add(settingsCard(rows...))
+		body.Add(settingsSection("LOCAL PROXIES", rows...))
 	}
 
 	var sysRows []fyne.CanvasObject
@@ -258,7 +274,7 @@ func (p *panel) settings(m trayModel) fyne.CanvasObject {
 		sysRows = append(sysRows, settingsRow(
 			theme.WarningIcon(), theme.ColorNameWarning,
 			"Update service", "Restart with this build",
-			imageOf(theme.NavigateNextIcon(), 16),
+			panelChevron(),
 			func() {
 				if !m.busy {
 					p.t.run("Restarting…", m.needRoot || m.tun, "restart")
@@ -287,7 +303,7 @@ func (p *panel) settings(m trayModel) fyne.CanvasObject {
 		settingsRow(
 			theme.ListIcon(), theme.ColorNameDisabled,
 			"Routing rules", "Edit domain & IP rules",
-			imageOf(theme.NavigateNextIcon(), 16),
+			panelChevron(),
 			func() {
 				path := filepath.Join(p.t.dir, "routing.yaml")
 				if e, err := loadFromDir(p.t.dir); err == nil {
@@ -299,26 +315,24 @@ func (p *panel) settings(m trayModel) fyne.CanvasObject {
 		settingsRow(
 			theme.DocumentIcon(), theme.ColorNameDisabled,
 			"Config file", "Edit config.yaml",
-			imageOf(theme.NavigateNextIcon(), 16),
+			panelChevron(),
 			func() { openText(filepath.Join(p.t.dir, "config.yaml")) },
 		),
 		settingsRow(
 			theme.FileTextIcon(), theme.ColorNameDisabled,
 			"Service log", "Open proxy-router.log",
-			imageOf(theme.NavigateNextIcon(), 16),
+			panelChevron(),
 			func() { openText(logPath(p.t.dir)) },
 		),
 		settingsRow(
 			theme.FolderOpenIcon(), theme.ColorNameDisabled,
 			"Config folder", "Reveal configuration files",
-			imageOf(theme.NavigateNextIcon(), 16),
+			panelChevron(),
 			func() { openFolder(p.t.dir) },
 		),
+		p.updateRow(m),
 	)
 
-	body.Add(gap(12))
-	body.Add(sectionLabel("SYSTEM & FILES"))
-	body.Add(gap(5))
-	body.Add(settingsCard(sysRows...))
-	return pad(10, 16, 14, 14, body)
+	body.Add(settingsSection("SYSTEM & FILES", sysRows...))
+	return pad(10, 16, 16, 16, body)
 }
