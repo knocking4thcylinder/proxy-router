@@ -25,10 +25,15 @@ func TestDesktopIconsFromLaunchers(t *testing.T) {
 	}
 	img, _ := trayIcons.ReadFile("icons/on.png")
 	write("icons/hicolor/64x64/apps/launch.png", img)
-	write("applications/org.example.Launch.desktop", []byte("[Desktop Entry]\nExec=\"/opt/Test App/launch-binary\" %U\nIcon=launch\n[Desktop Action new]\nIcon=other\n"))
+	write("applications/org.example.Launch.desktop", []byte("[Desktop Entry]\nName=Test App\nExec=\"/opt/Test App/launch-binary\" %U\nIcon=launch\n[Desktop Action new]\nIcon=other\n"))
 	write("applications/another.desktop", []byte("[Desktop Entry]\nIcon="+filepath.Join(dir, "absolute.png")+"\n"))
 	write("absolute.png", img)
+	write("applications/hidden.desktop", []byte("[Desktop Entry]\nName=Hidden\nNoDisplay=true\nExec=hidden\n"))
+	write("applications/shared.desktop", []byte("[Desktop Entry]\nName=Shared runtime\nExec=flatpak run example\n"))
 	apps := indexDesktopApps()
+	if len(apps.list) != 1 || apps.list[0] != (desktopApp{"Test App", "launch-binary"}) {
+		t.Fatalf("unexpected picker entries: %+v", apps.list)
+	}
 	for _, proc := range []string{"launch-binary", "/opt/Test App/launch-binary", "another"} {
 		if got := apps.icon(proc); got == nil || !bytes.Equal(got.Content(), img) {
 			t.Errorf("missing desktop icon for %s", proc)

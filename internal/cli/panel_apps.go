@@ -78,11 +78,6 @@ func (t appTarget) apply(r *config.AppRoute) {
 }
 
 func (p *panel) chooseAppTarget(t appTarget) {
-	if p.appDraft != nil {
-		p.appDraft.target = t
-		p.show("customApp")
-		return
-	}
 	edit := *p.appEdit
 	t.apply(&edit.route)
 	if err := edit.save(p.t.dir); err != nil {
@@ -152,6 +147,17 @@ func (p *panel) processIcon(process string, fallback fyne.CanvasObject) fyne.Can
 	return box
 }
 
+var quickServices = []string{"Gemini", "YouTube", "ChatGPT", "Claude", "Discord", "Telegram"}
+
+func serviceIcon(name string) fyne.CanvasObject {
+	if slices.Contains(quickServices, name) {
+		return iconImage("icons/app-"+strings.ToLower(name)+".png", 24)
+	}
+	colors := []color.NRGBA{pAccInk, pGood, hexColor("#8bc3ff"), hexColor("#ffb995"), hexColor("#f29fcb")}
+	ink := colors[int(name[0])%len(colors)]
+	return rounded(color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: 30}, pNone, 7, container.NewCenter(txt(strings.ToUpper(name[:1]), 14, ink, true, false)))
+}
+
 func (p *panel) appRow(edit appRouteEdit, entries []config.Entry) fyne.CanvasObject {
 	r := edit.route
 	dest := appDestination(r, 139)
@@ -174,10 +180,11 @@ func (p *panel) appRow(edit appRouteEdit, entries []config.Entry) fyne.CanvasObj
 		icon = rounded(pSeg, pNone, 7, container.NewCenter(kind.icon(16)))
 		if r.Process != "" {
 			icon = p.processIcon(r.Process, icon)
+			title = fitText(p.processLabel(r.Process), width, 13, pText, true)
 		}
 		title = container.NewVBox(title, gap(2), txt(kind.label, 10.5, pMute, false, false))
 	default:
-		icon = iconImage("icons/app-"+strings.ToLower(edit.name)+".png", 24)
+		icon = serviceIcon(edit.name)
 	}
 	row := container.NewHBox(container.NewCenter(container.NewGridWrap(fyne.NewSize(25, 25), icon)), gap(9), container.NewCenter(title), layout.NewSpacer(), gap(6), container.NewCenter(dest), gap(5), panelChevron())
 	return newTap(container.NewGridWrap(fyne.NewSize(panelWidth-32, 57), pad(0, 0, 12, 10, row)), func() { p.pickAppServer(edit) })
@@ -228,7 +235,7 @@ func (p *panel) appRoutes(tun bool, st runStatus) fyne.CanvasObject {
 		assigned = append(assigned, p.appRow(appRouteEdit{name, r}, entries))
 		hasExecutable = hasExecutable || r.Process != ""
 	}
-	for _, name := range config.AppPresets() {
+	for _, name := range quickServices {
 		if _, ok := routes[name]; !ok {
 			defaults = append(defaults, p.appRow(appRouteEdit{name: name}, entries))
 		}
@@ -290,10 +297,22 @@ func (v *serverPicker) appChoices() fyne.CanvasObject {
 		return newTap(rounded(bg, pNone, 11, pad(10, 10, 12, 12, line)), func() { p.chooseAppTarget(target) })
 	}
 	var rows []fyne.CanvasObject
-	if p.appDraft == nil {
+	if p.appDraft == nil || r.Direct || r.Server != "" {
 		glyph := panelGlyph("routes", "M4 5h4c5 0 3 14 8 14h4m-3-3 3 3-3 3M4 19h4c5 0 3-14 8-14h4m-3-3 3 3-3 3", pAccInk, 18)
 		rows = append(rows, choice(glyph, "Follow default", "Currently "+v.defaultName, !r.Direct && r.Server == "", pAccInk, appTarget{}))
 	}
 	rows = append(rows, choice(appDirectIcon(), "Direct", "Connect without a proxy", r.Direct, pGood, appTarget{direct: true}))
 	return pad(12, 0, 16, 16, container.NewVBox(appHeading("ROUTING"), appCard(rows...), gap(14), appHeading("SUBSCRIPTION SERVERS")))
+}
+
+func (p *panel) showAppDomains(name string, domains []string) {
+	var popup *widget.PopUp
+	rows := container.NewVBox()
+	for _, domain := range domains {
+		rows.Add(pad(4, 4, 0, 0, fitText(domain, 245, 12, pText, false)))
+	}
+	list := container.NewGridWrap(fyne.NewSize(260, min(268, rows.MinSize().Height)), container.NewVScroll(rows))
+	content := container.NewVBox(txt(name, 15, pText, true, false), gap(8), txt("Includes these domains and their subdomains.", 11, pMute, false, false), gap(8), list, gap(12), button("Done", pAccInk, func() { popup.Hide() }))
+	popup = widget.NewModalPopUp(pad(15, 15, 15, 15, content), p.win.Canvas())
+	popup.Show()
 }

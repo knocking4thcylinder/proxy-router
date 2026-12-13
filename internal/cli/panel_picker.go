@@ -15,6 +15,8 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/knocking4thcylinder/proxy-router/internal/config"
 )
 
 const pickerRowHeight = 52
@@ -147,7 +149,7 @@ func (p *panel) newPicker(m trayModel) *serverPicker {
 		v.filter.flat = true
 		v.defaultName = appDefault(p.t.dir, m.selName)
 		height = 5 * pickerRowHeight
-		if p.appDraft != nil {
+		if p.appDraft != nil && !p.appEdit.route.Direct && p.appEdit.route.Server == "" {
 			height += pickerRowHeight
 		}
 	}
@@ -196,7 +198,16 @@ func (v *serverPicker) update(m trayModel) {
 		}
 	}))
 	if edit := p.appEdit; edit != nil {
-		head = container.NewHBox(p.backHeader(edit.title()))
+		title := edit.title()
+		if edit.route.Process != "" {
+			title = p.processLabel(edit.route.Process)
+		}
+		head = container.NewHBox(p.backHeader(title))
+		if domains := config.AppDomains(edit.name); len(domains) > 0 {
+			head.Add(layout.NewSpacer())
+			head.Add(button("Domains", pAccInk, func() { p.showAppDomains(edit.name, domains) }))
+			head.Add(gap(14))
+		}
 	}
 	v.header.Objects = []fyne.CanvasObject{pad(6, 5, 4, 0, head)}
 	v.controls.Objects = []fyne.CanvasObject{v.filters()}
@@ -291,7 +302,7 @@ func (v *serverPicker) bottom() fyne.CanvasObject {
 	if edit := v.p.appEdit; edit != nil {
 		note := "Other routes stay unchanged."
 		if v.p.appDraft != nil {
-			note = "Return to the form to save this route."
+			note = "Select a route to save it."
 		}
 		if edit.route.Server != "" {
 			note = edit.route.Group + " / " + edit.route.Server

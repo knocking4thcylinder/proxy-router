@@ -211,6 +211,9 @@ rules:
 		route := router(t, xc)
 		for name, want := range map[string]string{
 			"gemini.google.com": "server:USA", "generativelanguage.googleapis.com": "server:USA",
+			"youtube.co.uk": "server:Netherlands", "www.youtubekids.com": "server:Netherlands",
+			"youtubeembeddedplayer.googleapis.com": "server:Netherlands", "yt3.ggpht.com": "server:Netherlands",
+			"other.ggpht.com": "proxy", "www.googleapis.com": "proxy", "mail.google.com": "proxy",
 			"youtubei.googleapis.com": "server:Netherlands", "r1.googlevideo.com": "server:Netherlands",
 			"private.youtube.com": "block", "blocked.youtube.com": "block",
 			"accounts.google.com": "proxy", "unrelated.googleapis.com": "proxy", "notyoutube.com": "proxy", "": "proxy",
