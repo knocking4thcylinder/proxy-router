@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"github.com/knocking4thcylinder/proxy-router/internal/engine"
 )
 
@@ -59,9 +61,27 @@ func TestSettingsLayout(t *testing.T) {
 		t.Errorf("width %v", obj.MinSize())
 	}
 	markup := test.RenderObjectToMarkup(obj)
-	for _, want := range []string{"Auto-switch", "127.0.0.1:10808", "127.0.0.1:10809", "Start tray at login", "Routing rules", "Config folder", "Check for updates", "Installed · " + version()} {
+	for _, want := range []string{"Auto-switch", "127.0.0.1:10808", "127.0.0.1:10809", "Start tray at login", "Routing rules", "Config folder", "App updates", "Edit", "Open", "Check", version()} {
 		if !strings.Contains(markup, want) {
 			t.Errorf("missing settings item %q", want)
+		}
+	}
+}
+
+func TestSettingsActionTargets(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	a.Settings().SetTheme(panelTheme{})
+	calls := 0
+	row := settingsAction(theme.DocumentIcon(), theme.ColorNameDisabled, "Config file", "config.yaml", "Edit", func() { calls++ })
+	w := test.NewWindow(row)
+	defer w.Close()
+	w.SetPadded(false)
+	w.Resize(fyne.NewSize(panelWidth-32, row.MinSize().Height))
+	for i, x := range []float32{48, panelWidth - 32 - 37} {
+		test.TapCanvas(w.Canvas(), fyne.NewPos(x, row.MinSize().Height/2))
+		if calls != i+1 {
+			t.Fatalf("tap at x=%v: got %d calls, want %d", x, calls, i+1)
 		}
 	}
 }

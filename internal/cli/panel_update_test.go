@@ -48,24 +48,24 @@ func TestPanelReleaseStatus(t *testing.T) {
 	Version = "v1.2.3"
 	now := time.Now()
 	for _, tc := range []struct {
-		state panelRelease
-		label string
-		due   bool
+		state         panelRelease
+		label, action string
+		due           bool
 	}{
-		{panelRelease{}, "Check for updates", true},
-		{panelRelease{checking: true}, "Checking for updates…", false},
-		{panelRelease{checked: now}, "Check failed · Retry", false},
-		{panelRelease{checked: now, latest: Version}, "Up to date", false},
-		{panelRelease{checked: now, latest: "v1.2.4"}, "Install update", false},
-		{panelRelease{checked: now.Add(-time.Hour), latest: "v1.2.2"}, "Up to date", true},
+		{panelRelease{}, "App updates", "Check", true},
+		{panelRelease{checking: true}, "Checking for updates…", "Check", false},
+		{panelRelease{checked: now}, "Check failed", "Retry", false},
+		{panelRelease{checked: now, latest: Version}, "Up to date", "Check", false},
+		{panelRelease{checked: now, latest: "v1.2.4"}, "Update available", "Install", false},
+		{panelRelease{checked: now.Add(-time.Hour), latest: "v1.2.2"}, "Up to date", "Check", true},
 	} {
 		p := &panel{release: tc.state}
 		if tc.state.due() != tc.due {
 			t.Errorf("%s due = %v", tc.label, !tc.due)
 		}
 		markup := test.RenderObjectToMarkup(p.updateRow(trayModel{}))
-		if !strings.Contains(markup, tc.label) {
-			t.Errorf("want %q in %s", tc.label, markup)
+		if !strings.Contains(markup, tc.label) || !strings.Contains(markup, tc.action) {
+			t.Errorf("want %q and %q in %s", tc.label, tc.action, markup)
 		}
 	}
 	Version = "dev"
