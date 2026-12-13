@@ -3,9 +3,9 @@
 # proxy-router
 
 A command-line proxy client in the spirit of Happ. It fetches subscriptions,
-lets you pick or auto-select a server, and routes traffic with rules from a
-YAML file. Xray-core is embedded, so it's a single binary with nothing else
-to install.
+can [send different apps through different servers](#app-routing) over one
+TUN interface, and supports custom YAML routing rules. Xray-core is
+embedded, so it's a single binary with nothing else to install.
 
 ## Protocols
 
@@ -329,6 +329,60 @@ and enables auto-switching. A subscription tab also limits later failover
 to that subscription. Search terms, saved lists and recent history only
 affect the initial pick. Expanding a country only reveals its servers.
 
+### App routing
+
+To use Gemini and YouTube through different servers at the same time,
+choose **All traffic** in the control panel and open **App routing**.
+Pick a server for **Gemini**, then pick another for **YouTube**. Connect
+once. Both services can run in the same browser. Other connections use
+your existing rules and default. You can change the default server or
+use auto-switch without changing either assignment.
+
+The panel lists assigned routes first. Select a row to choose an exact
+subscription server, **Direct** (connect without a proxy), or **Follow
+default** (remove the assignment). Direct connections use your own
+network address. Follow default still respects your manual rules. If a
+pinned server disappears or its name becomes ambiguous, matching
+connections are blocked until the assignment can be resolved again.
+
+Use **+ Add** to create a custom route. Choose a match, select Direct or
+a server, then confirm with **Add route**.
+
+- **Domain** includes subdomains. Enter a hostname such as `example.com`.
+- **Executable** matches the local process opening the connection. Enter
+  its name or full path, for example `curl` or `/usr/bin/curl`. On macOS,
+  an absolute bundle path such as `/Applications/Telegram.app` includes
+  helpers inside that bundle. The panel looks up the installed app icon
+  locally and uses a generic icon if it cannot find one. Linux service
+  permissions can prevent reading other users’ socket ownership in
+  `/proc`. Use a domain rule where possible or test executable matching
+  with the foreground command below.
+- **IP or subnet** accepts an IPv4 or IPv6 destination, such as
+  `203.0.113.8` or `2001:db8::/64`. A subnet can cover multiple services.
+  Use the network address for a prefix, for example `203.0.113.0/24`.
+
+The client keeps the TUN interface up while it reloads changes. Open
+connections may be interrupted. The panel confirms when the service
+has loaded the saved routes. Run `proxy-router config --tun -q` to validate
+the TUN configuration and `proxy-router status` to check the number of
+loaded and blocked assignments. For per-connection diagnostics, a
+foreground run with `sudo proxy-router run --foreground --tun -vv` logs
+matched rules and outbound tags. These logs can include browsing activity.
+
+Explicit [routing rules](#routing-rules) take priority. Next come custom
+domains (most specific first), service presets, IP addresses and subnets
+(longest prefix first), then executable matches.
+Only traffic captured by the TUN uses these assignments. Explicit HTTP
+and SOCKS clients still use the YAML rules.
+
+Presets match known domains, including `googlevideo.com` for YouTube
+streams and `generativelanguage.googleapis.com` for the Gemini API.
+Shared Google sign-in domains are left to the normal rules. Xray reads
+hostnames from HTTP, TLS and QUIC when visible. A hidden hostname, an
+IP-only connection or an unavailable process identity can prevent a match.
+Routing happens per connection, so requests sharing a connection also
+share its server.
+
 ### Tray menu
 
 - **Status**: connected or not, and in which mode. Anything that needs
@@ -601,6 +655,7 @@ it's yours and nobody else can write to it or the directories above it:
 
 - `config.yaml`: listen addresses, interface binding, log level, subscription and proxy-router update intervals, User-Agent, geo URLs, ping and download test URLs, auto-switching
 - `routing.yaml`: routing rules
+- `app-routes.json` stores the panel’s TUN service, domain, IP and executable assignments
 - `state.json`: subscriptions, cached servers, selected server (managed by the CLI, mode 0600)
 - `assets/`: geo files
 - `proxy-router.log`: the background service's log
@@ -811,13 +866,12 @@ peer-to-peer connections may fall back to relays.
 
 How it works:
 
-- **Two Xray instances.** A small front instance owns the TUN device and
-  forwards everything over loopback SOCKS to the main instance, which has
-  the servers, rules and DNS. Config changes only restart the main
-  instance; the device and routes stay up. (Xray doesn't release a TUN
-  device when an instance closes, so restarting it would fail with "device
-  or resource busy".) If the main instance can't be restored after a
-  failed reload, `run` exits rather than staying up with nothing behind it.
+- **One TUN device.** The device and IP stack stay up across routing
+  changes. They hand each connection to Xray with its original source
+  address and port so executable rules can identify the socket owner.
+  Reloading replaces the Xray instance and can interrupt open connections.
+  If a reload fails, proxy-router tries to restore the previous configuration
+  and exits if that also fails.
 - **DNS is answered by proxy-router.** Queries apps send through the TUN
   (to `198.18.0.53`, see above, or any other resolver) are answered from
   Xray's cached resolver: DNS-over-HTTPS through the tunnel. Tailscale

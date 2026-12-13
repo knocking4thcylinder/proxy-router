@@ -77,7 +77,7 @@ func pfRules(o Options) string {
 	var b strings.Builder
 	// Loopback traffic traverses PF in both directions. Do not create
 	// TCP states for it: they can interfere with the second traversal,
-	// breaking both the public listeners and the TUN front's local hop.
+	// breaking the local proxy listeners.
 	// Keep this interface-scoped; external traffic still hits the rules
 	// below, including the DNS restrictions and final block.
 	fmt.Fprintf(&b, "pass quick on lo0 all no state\npass out quick on %s all\n", o.Name)

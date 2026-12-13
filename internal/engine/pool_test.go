@@ -200,7 +200,7 @@ pool_probe:
 func TestTUNAnswersDNSItself(t *testing.T) {
 	cfg, _ := config.Load(t.TempDir())
 	st := testState(t)
-	xc, _, err := Build(Plan{Config: cfg, Rules: writeRules(t, "default: proxy\n"), State: st, Interface: "en0", TUNListen: "127.0.0.1:10807", TUNAccount: NewAccount()})
+	xc, _, err := Build(Plan{Config: cfg, Rules: writeRules(t, "default: proxy\n"), State: st, Interface: "en0", TUNName: "prtun0"})
 	if err != nil {
 		t.Fatal(err)
 	}

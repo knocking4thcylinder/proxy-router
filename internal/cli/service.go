@@ -664,6 +664,9 @@ func printRunStatus(st runStatus) {
 	switch {
 	case st.TUN != "":
 		fmt.Printf("tun:     %s (all traffic; own connections via %s)\n", st.TUN, st.Via)
+		if st.AppCount > 0 {
+			fmt.Printf("apps:    %d rules loaded (%d blocked by missing or duplicate servers)\n", st.AppCount, st.BlockedApps)
+		}
 	case st.Note != "":
 		fmt.Printf("note:    %s\n", st.Note)
 	case st.Via != "":

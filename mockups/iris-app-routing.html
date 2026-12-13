@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iris · App routing</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#828296);font:13px var(--font-sans,system-ui)}
+main{max-width:704px;margin:auto}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,312px),1fr));gap:20px;justify-items:center}
+article{--ink:#f6f5ff;--muted:#ababc6;--low:#9696b5;--purple:#bbb5ff;--mint:#8edec9;--line:#ffffff12;--tile:#1e1e31;--hover:#292941;--soft:#302d54;
+ width:100%;max-width:340px;min-width:0;height:556px;background:#131323;color:var(--ink);box-shadow:inset 0 0 0 1px #ffffff16,0 3px 8px #0002;border-radius:20px;display:flex;flex-direction:column;overflow:hidden;font:13px -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;letter-spacing:-.13px;color-scheme:dark;container-type:inline-size}
+button,input{font:inherit;color:inherit;letter-spacing:inherit;background:transparent;border:0;padding:0;min-width:0}
+button{cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:10px;text-align:left}
+button:hover{background:#ffffff0b}
+button:active{background:#ffffff14}
+button:focus-visible,input:focus-visible{outline:2px solid var(--purple,#9589ec);outline-offset:-2px}
+svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+header,.tabs,.bar,.row,.search,.grouphead,.note,footer,.between,.name,.brand{display:flex;align-items:center}
+header{height:59px;flex:none;gap:4px;padding:0 16px 0 9px}
+header strong{font-size:17px;font-weight:650;letter-spacing:-.4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.back{height:36px;width:32px;flex:none}.back svg{width:21px;height:21px}
+.add{margin-left:auto;background:#786bf227;color:var(--purple);height:31px;padding:0 10px 0 8px;font-size:12px;font-weight:600;gap:4px;flex:none}.add:hover{background:#786bf247}.add svg{width:16px}
+.tabs{background:#0d0d19;border-radius:12px;gap:3px;padding:4px;margin:0 16px;flex:none}
+.tabs button{height:33px;flex:1;font-size:12.5px;font-weight:550;color:var(--muted);border-radius:8px}.tabs button[aria-pressed=true]{background:#333151;color:#f7f6ff;box-shadow:0 1px 3px #0002,inset 0 1px #ffffff0b}
+.tabs svg{width:15px;height:15px}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#44435b transparent;overscroll-behavior:contain;flex:1;min-height:0;padding:0 16px 10px}
+.bar{margin:18px 3px 8px;color:var(--muted);gap:7px;font-size:11px;font-weight:600;letter-spacing:.7px;text-transform:uppercase}
+.bar .count{font-size:11px;font-weight:500;letter-spacing:0;color:var(--low)}
+.bar .hint{margin-left:auto;text-transform:none;font-weight:500;font-size:11.5px;letter-spacing:0}
+.tile{border-radius:14px;background:var(--tile);box-shadow:inset 0 0 0 1px #ffffff07;overflow:hidden}
+.row{width:100%;gap:10px;height:52px;padding:0 11px 0 12px;justify-content:flex-start;position:relative}
+.row + .row:before{content:"";position:absolute;left:48px;top:0;right:13px;height:1px;background:var(--line)}
+.row:hover,.grouphead:hover{background:var(--hover)}
+.name{gap:9px;min-width:0;font-size:13px;font-weight:570;flex-shrink:1}
+.clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.logo{width:26px;height:26px;display:grid;place-items:center;flex:none;border-radius:8px}
+.logo svg{width:24px;height:24px;stroke:none;fill:currentColor}
+.logo.generic{background:#373650;color:var(--purple)}.logo.generic svg{width:16px;height:16px;stroke:currentColor;fill:none}
+.server{display:flex;align-items:center;gap:7px;color:var(--purple);margin-left:auto;white-space:nowrap;font-size:12px;flex:none}
+.flag{width:17px;height:12px;display:inline-block;border-radius:3px;box-shadow:0 0 0 1px #ffffff14;flex:none}
+.pl{background:linear-gradient(white 50%,#e84062 50%)}
+.nl{background:linear-gradient(#e14559 33.3%,#fff 33.3% 66.6%,#3872cb 66.6%)}
+.de{background:linear-gradient(#101019 33.3%,#dd3a40 33.3% 66.6%,#f6c446 66.6%)}
+.fi{background:linear-gradient(90deg,transparent 28%,#2153a1 28% 47%,transparent 47%),linear-gradient(white 38%,#2153a1 38% 62%,white 62%)}
+.world{color:var(--purple);width:17px;height:17px;display:grid;place-items:center;flex:none}.world svg{width:17px;height:17px}
+.icon-next{color:#8f8eab;width:14px;height:14px;flex:none;margin-left:-4px}
+.muted{color:var(--muted)}.space{flex:1}
+footer{padding:0 18px;min-height:47px;flex:none;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);gap:7px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--mint);display:inline-block;flex:none}
+footer .status{color:var(--mint);font-weight:550}
+.lat{font-size:11.5px;color:var(--mint);font-variant-numeric:tabular-nums;font-weight:450}
+.types .row{height:60px}.types .row>svg:first-child{color:var(--purple);width:22px;height:22px}
+.types .row+.row:before{left:44px}
+.radio{border:1.5px solid #676684;border-radius:50%;width:16px;height:16px;flex:none;margin-right:2px}
+.selected .radio{border:4.5px solid #a69aff;background:#fff}
+.types .details small{font-size:11.5px}
+.newform .desc{margin:9px 2px 0;min-height:36px}
+.newform .headline{margin-top:17px}
+.newform .row.serverpick{margin-top:13px;font-weight:550}
+.newform .primary{margin-top:14px}
+.newform .bar{margin-top:3px}
+.overview .bar{margin-top:21px}.overview .bar:first-child{margin-top:4px}
+.overview .row{height:58px}.overview .server{max-width:52%}
+.overview .name .details{overflow:hidden}
+.overview .name .details b{font-weight:550}
+.desc{color:var(--muted);font-size:12px;line-height:1.5;margin:10px 3px}
+.search{border:1px solid #ffffff20;background:#0e0e1a;border-radius:11px;height:39px;flex:none;margin:0 16px 3px;padding:0 11px;gap:8px;color:var(--muted)}
+.search:focus-within{border-color:var(--purple)}.search input{width:100%;color:var(--ink);outline:none}
+input::placeholder{color:var(--low)}.search svg{width:16px;height:16px}
+.selected{background:#766af22a;color:var(--purple)}.icon-check{color:var(--purple);width:17px}
+.details{display:grid;gap:2px;min-width:0}.details small{font-size:11.5px;color:var(--muted);font-weight:400}.details b{font-size:13px;font-weight:580}
+.pick .row{height:55px;gap:11px}.pick .world,.pick .flag{width:23px}.pick .flag{height:16px}.pick .world svg{width:21px;height:21px}
+.light{font-size:12px;color:var(--purple);font-weight:550;padding:8px 6px}
+.primary{width:100%;min-height:41px;margin:15px 0;background:#756af2;color:white;font-weight:600}.primary:hover{background:#857afa}
+.empty{padding:28px 8px;text-align:center;color:var(--muted)}
+.padded{padding:0 16px}.padded .search,.padded .tabs{margin:0}
+.headline{margin:21px 0 10px;font-weight:550}
+.brand{font-size:14px;font-weight:650;gap:9px;margin:20px 19px 0}.brand img{width:24px}
+.connection{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:550;margin:20px 0 0;font-size:14px}
+.dial{width:162px;height:162px;border-radius:50%;border:5px solid #9291ff60;box-shadow:0 0 0 7px #7775ff33,0 0 0 14px #7775ff10,inset 0 2px 3px #ffffff60;background:linear-gradient(145deg,#aaaaff,#736cf0 52%,#483bb2);color:white;flex-direction:column;font-size:15px;font-weight:600;margin:27px auto 30px}
+.dial:hover{background:linear-gradient(145deg,#bcbcff,#837df9 52%,#5345c8)}.dial svg{width:46px;height:46px}.dial.off{filter:grayscale(.85)}
+.summary{margin:12px 0;height:69px}.summary .details{gap:4px}.summary .world{width:23px}.summary .world svg{width:21px;height:21px}
+.note{gap:8px;margin:14px 0 0;line-height:1.55;font-size:12.5px;color:var(--muted-foreground,#9292a4);flex-wrap:wrap}.note button{padding:5px 6px;gap:5px;color:var(--foreground,inherit);font-weight:550}.note svg{width:14px;height:14px}
+@container(max-width:310px){.row{gap:7px;padding:0 9px}.name{gap:6px}.server{font-size:11.5px}.scroll{padding-inline:11px}.branch{padding-left:30px}.chip{padding:0 5px}}
+.icon-direct{color:var(--mint)}
+.server.direct{color:var(--mint)}
+.pick .route-choice>svg:first-child{width:23px;height:20px}
+.pick .direct.selected{background:#8edec914;color:var(--mint)}
+.pick .direct .icon-check{color:var(--mint)}
+</style></head>
+<body><main><div class="pair"><article aria-label="First panel"></article><article aria-label="Second panel"></article></div>
+<div class="note"><span>Sample data · Try changing Telegram’s route.</span><span class="space"></span><button id="reset">Reset demo</button></div></main>
+<script>
+const paths={
+ back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',plus:'M5 12h14M12 5v14',check:'M4 13l5 5L20 6',
+ apps:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+ servers:'M3 4h18v6H3zM3 14h18v6H3zM7 7h1M7 17h1',
+ world:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2C6 7 6 17 12 22 18 17 18 7 12 2Z',
+ search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
+ reset:'M4 4v6h6M4 10a8.5 8.5 0 1 1 1.5 7',power:'M12 2v10M6 5a9 9 0 1 0 12 0',
+ routes:'M4 5h4c5 0 3 14 8 14h4m-3-3 3 3-3 3M4 19h4c5 0 3-14 8-14h4m-3-3 3 3-3 3',
+ direct:'M4 12h16m-7-7 7 7-7 7',
+ terminal:'M4 5l7 7-7 7M12 19h8'
+}
+const icon=k=>'<svg aria-hidden="true" class="icon-'+k+'" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>'
+const marks={
+ Gemini:'<defs><linearGradient id="gem" x1="0" x2=".95" y1=".9" y2="0"><stop stop-color="#f1789b"/><stop offset=".48" stop-color="#a48afb"/><stop offset=".8" stop-color="#659cff"/><stop offset="1" stop-color="#60e1fa"/></linearGradient></defs><path fill="url(#gem)" d="M12 0C13.4 7.3 16.7 10.6 24 12 16.7 13.4 13.4 16.7 12 24 10.6 16.7 7.3 13.4 0 12 7.3 10.6 10.6 7.3 12 0"/>',
+ YouTube:'<rect x=".3" y="4" width="23.4" height="16" rx="5" fill="#ff193e"/><path fill="white" d="M10 8.5v7l6-3.5Z"/>',
+ Telegram:'<circle cx="12" cy="12" r="11.5" fill="#28a9ea"/><path fill="white" d="M5 11.6l12.6-5q1.2-.5.9 1l-2 10q-.2 1.3-1.6.4l-4.1-3q-.6-.5.1-1.2l5-4.6q.4-.7-.5-.2l-6.5 4.2q-.6.4-1.6 0L5 12.5q-1-.4 0-.9"/>',
+ ChatGPT:'<g stroke="#ecebf8" fill="none" stroke-width="1.5">'+Array.from({length:6},(_,i)=>'<path transform="rotate('+i*60+' 12 12)" d="M8.2 14.2V6.8a5.4 5.4 0 0 1 10.2-1.4"/>').join('')+'</g>',
+ Claude:'<g stroke="#ef916c" stroke-width="2.1">'+Array.from({length:13},(_,i)=>'<path transform="rotate('+i*360/13+' 12 12)" d="M12 12L11 '+(1+i%3)+'"/>').join('')+'</g>',
+ Discord:'<path fill="#828aff" d="M5 5l4-1 .6 1.5a15 15 0 0 1 5 0L15 4l4 1q4.5 6 4.5 12-2.6 2-6 3l-1.3-2 1.9-1.2q-6 2.4-12.2 0L8 18l-1.4 2Q3 19 .5 17 .7 11 5 5"/><g fill="#1e1e31"><ellipse cx="8.2" cy="12.5" rx="1.85" ry="2.25"/><ellipse cx="15.8" cy="12.5" rx="1.85" ry="2.25"/></g>'
+}
+const servers=[
+ ['Авто','world','ALL VPN',34],['Авто | Gemini','world','ALL VPN',76],['Warsaw 02','pl','Atlas',41],
+ ['Amsterdam 01','nl','Atlas',27],['Frankfurt 03','de','ALL VPN',32],['Helsinki 04','fi','Atlas',39]
+]
+const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const gap='<span class="space"></span>', arrow=icon('next')
+const btn=(action,body,cls='',label='',attrs='')=>'<button type="button" class="'+cls+'" data-action="'+action+'" '+(label?'aria-label="'+esc(label)+'" title="'+esc(label)+'"':'')+' '+attrs+'>'+body+'</button>'
+const flag=i=>servers[i][1]==='world'?'<span class="world">'+icon('world')+'</span>':'<i class="flag '+servers[i][1]+'"></i>'
+const DIRECT='direct'
+const routeName=id=>id===DIRECT?'Direct':id===null?'Default':servers[id][0]
+const routeLabel=id=>(id===DIRECT?icon('direct'):id===null?'':flag(id))+routeName(id)
+const logo=a=>!a.kind&&Object.hasOwn(marks,a.name)?'<span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true">'+marks[a.name]+'</svg></span>':'<span class="logo generic">'+icon(a.kind==='Executable'?'terminal':a.kind==='IP or subnet'?'servers':'world')+'</span>'
+const name=a=>'<span class="name">'+logo(a)+(a.kind?detail(a.name,a.kind):'<span class="clip">'+esc(a.name)+'</span>')+'</span>'
+const detail=(t,s)=>'<span class="details"><b class="clip">'+esc(t)+'</b><small class="clip">'+esc(s)+'</small></span>'
+const head=(title,end='')=>'<header>'+btn('back',icon('back'),'back','Back')+'<strong>'+esc(title)+'</strong>'+end+'</header>'
+const tabs=(pair,selected)=>'<div class="tabs">'+pair.map(([key,title])=>btn(key,title,'','','aria-pressed="'+(key===selected)+'"')).join('')+'</div>'
+const bar=(t,n='',hint='')=>'<div class="bar">'+t+'<span class="count">'+n+'</span><span class="hint">'+hint+'</span></div>'
+const search=label=>'<label class="search">'+icon('search')+'<input autocomplete="off" type="search" aria-label="'+label+'" placeholder="'+label+'"></label>'
+const tile=rows=>'<div class="tile">'+rows+'</div>'
+const panels=Array.from(document.querySelectorAll('article'),el=>({el}))
+let apps,def,on,tun
+function reset(){
+ apps=Object.keys(marks).map((name,i)=>({name,id:i,server:i===2?DIRECT:i<2?i+1:null}))
+ def=0;on=tun=true
+ show(panels[0],'routes');action(panels[1],'app-2')
+}
+function list(){
+ const section=(arr,title)=>bar(title,arr.length)+tile(arr.map(a=>{
+  const style=a.server===DIRECT?'direct':a.server===null?'muted':''
+  const label='<span class="server '+style+'">'+routeLabel(a.server)+'</span>'
+  return btn('app-'+a.id,name(a)+label+arrow,'row',a.name+' · '+routeName(a.server))
+ }).join(''))
+ const pinned=apps.filter(a=>a.server!==null),rest=apps.filter(a=>a.server===null)
+ return (pinned.length?section(pinned,'Assigned'):'')+(rest.length?section(rest,'Using default'):'')
+}
+function routes(){
+ return head('App routing',btn('new',icon('plus')+'Add','add'))+'<div class="scroll overview">'+list()+'</div><footer>' +(on&&tun?'<span class="dot"></span><span class="status">Routes loaded</span>':btn('home',tun?'Disconnected':'Switch to All traffic','light'))+gap+btn('default','Default · '+servers[def][0]+arrow,'light')+'</footer>'
+}
+function picker(s){
+ const a=s.app,d=s.page==='default'
+ const title=d?'Default server':s.draft?'Choose route':a.name
+ const rows=servers.map((x,i)=>({x,i})).sort((l,r)=>Number(r.i===s.current)-Number(l.i===s.current)).map(({x,i})=>{
+ const active=s.current===i
+ return btn('choose-'+i,flag(i)+detail(x[0],x[2])+gap+'<span class="lat">'+x[3]+' ms</span>'+(active?icon('check'):''),'row '+(active?'selected':''),'','data-search="'+x[0]+' '+x[2]+'"')
+ }).join('')
+ const option=(id,key,title,description)=>{
+  const active=s.current===id
+  return btn(id===null?'inherit':id,icon(key)+detail(title,description)+gap+(active?icon('check'):''),'row route-choice '+key+(active?' selected':''),'','aria-pressed="'+active+'"')
+ }
+ const follow=s.draft?'':option(null,'routes','Follow default','Currently '+servers[def][0])
+ const direct=option(DIRECT,'direct','Direct','Connect without a proxy')
+ const choices=d?'':bar('Routing')+tile(follow+direct)
+ return head(title)+search('Search servers or subscriptions')+'<div class="scroll pick">'+choices+bar('Subscription servers')+tile(rows)+'<div class="empty" hidden>No matching servers</div></div><footer>'+(d?'Applies to all traffic without an assignment.':'Other routes stay unchanged.')+'</footer>'
+}
+const kinds=[
+ ['Domain','world','A website and its subdomains','Domain name','example.com','Matches example.com and any subdomain, including api.example.com.'],
+ ['Executable','terminal','A desktop app or process','Executable name or path','Telegram','Matches the process that opens the connection.'],
+ ['IP or subnet','servers','A specific destination or network','Destination IP or subnet','203.0.113.0/24','Applies to every app that connects to this address or range.']
+]
+function add(s){
+ const options=kinds.map(([kind,key,sub],i)=>btn('kind-'+i,icon(key)+detail(kind,sub)+gap+'<span class="radio"></span>','row '+(s.kind===kind?'selected':''),'','aria-pressed="'+(s.kind===kind)+'"')).join('')
+ const [,key,,label,example,hint]=kinds.find(k=>k[0]===s.kind)
+ const server=s.target===undefined?'<span class="muted">Select…</span>':routeLabel(s.target)
+ return head('Add route')+'<div class="scroll newform">'+bar('Match by')+'<div class="types">'+tile(options)+'</div><div class="headline">'+label+'</div><form><label class="search" style="margin:0">'+icon(key)+'<input aria-label="'+label+'" placeholder="'+example+'" value="'+esc(s.value)+'" required maxlength="160" autocomplete="off"></label><p class="desc">'+hint+'</p>'+btn('target','Route'+gap+server+arrow,'row tile serverpick')+'<button class="primary">'+(s.target===undefined?'Choose route':'Add route')+'</button></form></div>'
+}
+function validIP(value){
+ const [addr,len,...extra]=value.split('/'),six=addr.includes(':')
+ if(extra.length||len!==undefined&&(!/^\d+$/.test(len)||Number(len)>(six?128:32)))return false
+ if(!six)return addr.split('.').length===4&&addr.split('.').every(x=>/^(0|[1-9]\d{0,2})$/.test(x)&&Number(x)<=255)
+ try{return /^[a-fA-F0-9:.]+$/.test(addr)&&!!new URL('http://['+addr+']/').hostname}catch{return false}
+}
+function home(){
+ const n=apps.filter(a=>a.server!==null).length
+ return '<div class="brand"><img alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAABmJLR0QA/wD/AP+gvaeTAAAFdUlEQVR4nO2aXWxURRTHf2e3S0tBVEKUyAN+pIofiQ8aedCAn4lBMYG2G3aX1qAhfDUoUTBFJdUgHyJoELA0MUTsbsl1+4Sp0ZfaRBN8IEYjCSGS6AMKpqGGjwLb9h4fgITUu92Zu3MbEvb3eGfO/8ycnXvOzNyFChUqVKhQ4YZFonbgfaEzSHAXPtNFovWnCb5OJuWCjU1kA/JyOleUjcDjUfq5isLBZEZesrWrimIwXlZXiPIpEI9CP4DBkRirwxjGXI+kO6tzBHYyfpMHZWMqJX+EMXUaAM/TiT7sI6KVFYTAsUlT2RHW3mkAYgU2AHe71CyFL6yYN08uhbV3lpzyOX1QlZ+BhCvNkiidjYulqRwJJytAVUVhF+M5eTgzHOetckWcBCDfxasoT7rQMkWU9amU/FWuTtkByOV0GsrmcnUsOexPoN2FUNnZOuHzMcI0F4MxxI8pLfVJGXEhVtYK8HI6FyHjYiDGKO31i+WQK7nQK6CnR6sHB+hQm0qinIzBghFhKKzfiz5Hw9oGEToA5wdoBe61MhLW1Gfc/XouCLUPyGe1TuFXoMbURuHbZEaeD+MvSkLlAIXPsJg8cMGPsyqMr6ixfgW8rDYBz9jYqPD+okVyfPTzffu0ZvIE5htpJPgmmZRzNn5NsAqA5+lUGeIjGxsVfhs4y/agtpsStCpsMJDpa2wkb+PXFKtXIDbEh8BtFiZ+3Gf5smXyv6yfz2qdCusMNC6JsFxE1MKvMcYB8HL6hMIrlvod9Yvlx6AGH/Zglke2NKTFaem7FqMA9PZqFZcPOzZV41QB1gc1eJ2aFnjWQOP3cwW2WPi0xigA/SdYK8rDltqvZzIyMPphZ6dOEWGbiYDAa0uWyEVLv1aUTILdWZ3pw9s2oldq/oGgtmphE3CHgcyBhoz0BDXkO3WpCvcYD0jwa86ycf4yGRzdVDIA/uWlP8nY2Rg138vqI8ByA40zOsybQQ35Lp2tPu1Y5C9RdgVNnlIi+ZwmgRdNHUHxmt/WpjFRdmNyWSq8k3xZTox+3NurVb6yF5vqpZyMF3i3WHNRoc5OnaLYXTaOVfMfqqMFYbaBzGGtYk9QQ6hcJKxesET+LdZcNADVwiaUGRauitZ8z9PpCu+ZaEiMVcmAs353Vmci9rmoMSNfjdUnMAcc3Ku1F4UzKFtNnYlyvFjNjw3xicItJTVgT0NKfgpq85XdiF0uisNKA5/R4uX0OVG+M+h6qqrArKDlms9pSpWcjV8VWpNpKbmHcP5l6Fp6erT6yieykoiwJmjynqc3q9qdP4AjxXLRaCINwOBp1gP3GXTtq08RuG+QAlsx2zdcRfFpCcpFQUQWABeHnXyXzkZYaun688Ym+d60c2QBKPewE6rmQ/+Q0GrRP6LP455OliE6gI5Sfc8VOBj0vP8Ea0Xsar4Ia9Jp6beysek8Xlw5fxzBbgve15DmKdt7g0iTYFj8y1tmm8mHvjS57gKQz2kK4QVLs81hL02c5oD9+3VSTZxZYe3jSsL32WHzYgocq701/KWJ0wDUxtmmsCKsvR8iI6my8vr4g0SXPqo+hxjH/wYJfNmQkeZyNJzkgLY2jalveNZ3x+nYSPCliQ1OAvBAHSuBx1xomaKwbmGz/FOuTtmvQC6ntyeUoxgcdx3yQ0OaOS6+FZS9AhLKdsZ38sNxnxZXH0rKCkB3VucAaRcDMUbYtrBJfnElFzoAnqcTVGlnfLfTf14Y5gOXgqEDIAXeUOF+l4MpwTA+Tc3Nct6laKhfr6tL76zyOQLUuhzMGAwrrEpmpOTp0pZQKyDus5PxmbwCffg8HcXkIcQK8DydKEN2H0tsUUWJcTI+wvH6Jvk7Sl8VKlSoUKHCDcx/FlnQqzPgN9IAAAAASUVORK5CYII=">Proxy Router</div><div class="connection">'+(on?'<span class="dot"></span>Connected':'Disconnected')+'</div>'+btn('power',icon('power')+(on?'Disconnect':'Connect'),'dial '+(on?'':'off'))+'<div class="padded">'+btn('default',flag(def)+detail(servers[def][0],'Default server · '+servers[def][2])+gap+arrow,'row tile summary')+tabs([['tun','All traffic'],['proxy','Proxy only']],tun?'tun':'proxy')+btn('routes',icon('routes')+detail('App routing',n+' assigned · '+(on&&tun?'Loaded':'Paused'))+gap+arrow,'row tile summary')+'</div>'
+}
+function draw(s){
+ s.el.innerHTML=s.page==='home'?home():s.page==='routes'?routes(s):s.page==='add'?add(s):picker(s)
+ const input=s.el.querySelector('input[type=search]')
+ if(input)input.oninput=()=>{
+ let n=0
+ s.el.querySelectorAll('[data-search]').forEach(row=>{const match=row.dataset.search.toLowerCase().includes(input.value.trim().toLowerCase());row.style.display=match?'flex':'none';if(match)n++})
+ s.el.querySelector('.empty').hidden=!!n
+ }
+}
+function show(s,page,params={}){
+ Object.assign(s,{page,kind:'Domain',value:'',target:undefined,app:undefined,draft:undefined,current:undefined,from:'routes'},params);draw(s)
+}
+function done(s){
+ show(s,s.from)
+ for(const other of panels)if(other!==s){
+  if(other.page==='routes'||other.page==='home')draw(other)
+  else if(other.page!=='add')show(other,'routes')
+ }
+}
+function set(s,id){
+ if(s.draft)return show(s,'add',{...s.draft,target:id})
+ if(s.page==='default')def=id
+ else if(s.app.kind&&id===null)apps=apps.filter(a=>a!==s.app)
+ else{if(!apps.includes(s.app))apps.push(s.app);s.app.server=id}
+ done(s)
+}
+function action(s,key){
+ const [k,v]=key.split('-'),i=Number(v)
+ switch(k){
+ case 'back':return s.draft?show(s,'add',s.draft):show(s,s.page==='routes'?'home':s.from)
+ case 'routes':case 'home':return show(s,k)
+ case 'app':{const app=apps.find(x=>x.id===i);return show(s,'pick',{app,current:app.server})}
+ case 'default':return show(s,'default',{current:def,from:s.page})
+ case 'choose':return set(s,i)
+ case 'inherit':return set(s,null)
+ case 'direct':return set(s,DIRECT)
+ case 'new':return show(s,'add')
+ case 'kind':if(s.kind!==kinds[i][0])show(s,'add',{kind:kinds[i][0],target:s.target});return
+ case 'target':return show(s,'pick',{draft:{kind:s.kind,value:s.el.querySelector('input').value,target:s.target},current:s.target})
+ case 'power':on=!on;break
+ case 'tun':case 'proxy':tun=k==='tun';break
+ }
+ panels.filter(v=>v.page==='home'||v.page==='routes').forEach(draw)
+}
+panels.forEach(s=>{
+ s.el.onclick=e=>{const b=e.target.closest('[data-action]');if(b)action(s,b.dataset.action)}
+ s.el.onkeydown=e=>{if(e.key==='Escape'&&s.page!=='home')action(s,'back')}
+ s.el.onsubmit=e=>{
+ e.preventDefault()
+ const input=e.target.querySelector('input'),domain=s.kind==='Domain'
+ let value=input.value.trim()
+ if(domain)value=value.toLowerCase().replace(/\.$/,'')
+ if(!value||domain&&!/^[^\s/:]+\.[^\s/:]+$/.test(value)){input.setCustomValidity(domain?'Enter a domain such as example.com':'Enter an executable');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}
+ if(s.kind==='IP or subnet'&&!validIP(value)){input.setCustomValidity('Enter a valid IPv4 or IPv6 address or subnet');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}
+ const a=apps.find(a=>a.kind===s.kind&&a.name===value)||{kind:s.kind,name:value,id:1+Math.max(...apps.map(a=>a.id)),server:null}
+ if(s.target!==undefined){s.app=a;set(s,s.target)}else action(s,'target')
+ }
+})
+document.querySelector('#reset').onclick=reset
+document.querySelector('#reset').insertAdjacentHTML('afterbegin',icon('reset'))
+reset()
+</script></body></html>
