@@ -103,14 +103,23 @@ menu. --foreground keeps it attached to the terminal instead.`,
 				return err
 			}
 			t := &tray{dir: dir, exe: exe, userT: userT, sysT: sysT, kick: make(chan struct{}, 1)}
+			original, err := os.Stat(exe)
+			if err != nil {
+				return err
+			}
+			// A pre-handoff updater can exec this version inside its existing
+			// AppKit process. Move to a fresh PID before creating any UI.
+			if !handoff && legacyTrayExec(original) {
+				err := t.startReplacement()
+				if err == nil {
+					return nil
+				}
+				fmt.Fprintf(os.Stderr, "tray handoff failed, continuing in place: %v\n", err)
+			}
 			if panelAvailable() && trayOpensPanelOnTap {
 				systray.SetOnTapped(t.togglePanel)
 				// The monitor must be listening before the first click.
 				watchTrayClicks()
-			}
-			original, err := os.Stat(exe)
-			if err != nil {
-				return err
 			}
 			go t.watchExecutable(original)
 			systray.Run(func() {

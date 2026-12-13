@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/safetext"
@@ -18,6 +21,22 @@ import (
 )
 
 const trayUsesTemplate = true
+
+// The updater creates a new file, then renames it over the executable.
+// A PID older than that file survived an in-place exec by an older tray.
+// Use birth time so touching a binary cannot trigger a restart.
+func legacyTrayExec(exe os.FileInfo) bool {
+	stat, ok := exe.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	proc, err := unix.SysctlKinfoProc("kern.proc.pid", os.Getpid())
+	if err != nil {
+		return false
+	}
+	started := proc.Proc.P_starttime.Nano()
+	return started > 0 && stat.Birthtimespec.Nano() > started
+}
 
 // trayOpensPanelOnTap opens the panel on a left click, as menu bar apps do;
 // the menu stays on the right click.

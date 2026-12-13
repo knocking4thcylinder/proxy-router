@@ -18,6 +18,8 @@ import (
 
 const trayUsesTemplate = false
 
+func legacyTrayExec(os.FileInfo) bool { return false }
+
 // trayOpensPanelOnTap opens the panel on a left click, as it does on macOS;
 // the menu stays on the right click.
 const trayOpensPanelOnTap = true
