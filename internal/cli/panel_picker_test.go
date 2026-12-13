@@ -119,6 +119,9 @@ func TestPickerPreferences(t *testing.T) {
 }
 
 func TestPickerWindow(t *testing.T) {
+	previous := Version
+	Version = "v0.1.4-nightly.20261213.1234.33846a2"
+	defer func() { Version = previous }()
 	a := test.NewApp()
 	defer a.Quit()
 	a.Settings().SetTheme(panelTheme{})

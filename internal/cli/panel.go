@@ -527,6 +527,13 @@ func (p *panel) scheduleIdleExit() {
 			if p.open {
 				return
 			}
+			p.t.mu.Lock()
+			busy := p.t.busy != ""
+			p.t.mu.Unlock()
+			if busy {
+				p.scheduleIdleExit()
+				return
+			}
 			p.stopTickers()
 			p.app.Quit()
 		})
