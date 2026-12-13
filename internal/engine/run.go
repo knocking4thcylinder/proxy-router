@@ -237,6 +237,38 @@ var (
 	controlRegistered bool
 )
 
+// A redirect can lead to a login page even when the probe target is blocked.
+func probeClient(transport http.RoundTripper, timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:       timeout,
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+func probeLatency(ctx context.Context, client *http.Client, url string) (time.Duration, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, fmt.Errorf("HTTP %s", resp.Status)
+	}
+	if url == share.DefaultProbeURL && resp.StatusCode != http.StatusNoContent {
+		return 0, fmt.Errorf("HTTP %s, expected 204", resp.Status)
+	}
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10)); err != nil {
+		return 0, fmt.Errorf("reading probe response: %w", err)
+	}
+	return time.Since(start), nil
+}
+
 // pingLatency measures the request and, when asked, the exit country.
 func pingLatency(ctx context.Context, s *share.Server, o PingOptions) (time.Duration, string, error) {
 	url, timeout := o.URL, o.Timeout
@@ -246,26 +278,11 @@ func pingLatency(ctx context.Context, s *share.Server, o PingOptions) (time.Dura
 	}
 	defer inst.Close()
 
-	client := &http.Client{
-		Timeout:       timeout,
-		Transport:     transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	client := probeClient(transport, timeout)
+	latency, err := probeLatency(ctx, client, url)
 	if err != nil {
 		return 0, "", err
 	}
-	start := time.Now()
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, "", err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	resp.Body.Close()
-	if resp.StatusCode >= 500 {
-		return 0, "", fmt.Errorf("HTTP %s", resp.Status)
-	}
-	latency := time.Since(start)
 
 	exit := ""
 	if o.ExitURL != "" {
@@ -292,7 +309,7 @@ func pingSpeed(ctx context.Context, s *share.Server, o PingOptions) (float64, er
 	defer inst.Close()
 	// A stall is a few timeouts without data; the whole download gets
 	// more, so a slow but working server still finishes.
-	dl, err := Download(ctx, &http.Client{Transport: transport}, o.DownloadURL, o.Timeout, 4*o.Timeout)
+	dl, err := Download(ctx, probeClient(transport, 0), o.DownloadURL, o.Timeout, 4*o.Timeout)
 	if err != nil {
 		return 0, err
 	}
@@ -392,7 +409,17 @@ func kb(n int64) string { return fmt.Sprintf("%d KB", (n+512)/1024) }
 // running instance, as Download does, to see whether the server it uses
 // still carries traffic.
 func CheckOutbound(ctx context.Context, inst *core.Instance, tag, url string, stall, limit time.Duration) (Downloaded, error) {
-	transport := &http.Transport{
+	return Download(ctx, probeClient(outboundTransport(inst, tag), 0), url, stall, limit)
+}
+
+// PingOutbound checks the running outbound using the same response rules as Ping.
+func PingOutbound(ctx context.Context, inst *core.Instance, tag, url string, timeout time.Duration) error {
+	_, err := probeLatency(ctx, probeClient(outboundTransport(inst, tag), timeout), url)
+	return err
+}
+
+func outboundTransport(inst *core.Instance, tag string) *http.Transport {
+	return &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			dest, err := xnet.ParseDestination("tcp:" + addr)
@@ -402,8 +429,6 @@ func CheckOutbound(ctx context.Context, inst *core.Instance, tag, url string, st
 			return core.Dial(session.SetForcedOutboundTagToContext(ctx, tag), inst, dest)
 		},
 	}
-	defer transport.CloseIdleConnections()
-	return Download(ctx, &http.Client{Transport: transport}, url, stall, limit)
 }
 
 // ProxyClient returns an HTTP client whose connections go through s, set

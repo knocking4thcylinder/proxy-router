@@ -341,14 +341,16 @@ func (sw *switcher) start(ctx context.Context, o runOptions, inst *core.Instance
 	stall := min(2*e.cfg.Ping.Timeout.D(), limit)
 	url := e.cfg.Ping.DownloadURL
 	go func() {
-		_, err := engine.CheckOutbound(ctx, inst, "proxy", url, stall, limit)
+		dl, err := engine.CheckOutbound(ctx, inst, "proxy", url, stall, limit)
+		if err == nil && (dl.Unmeasured || dl.Bytes == 0) {
+			err = errors.New("speed test returned no usable download")
+		}
 		speedOnly := false
 		if err != nil && !errors.Is(err, engine.ErrStalled) && !errors.Is(err, engine.ErrTooSlow) {
-			// A connection-level failure to the speed site can be the
-			// site (blocked, reset), not the server. A small request
-			// through the same outbound decides.
+			// The speed site alone may be blocked or refusing requests.
+			// Confirm through the same outbound before counting a failure.
 			timeout := e.cfg.Ping.Timeout.D()
-			if _, pingErr := engine.CheckOutbound(ctx, inst, "proxy", e.cfg.Ping.URL, timeout, timeout); pingErr == nil {
+			if pingErr := engine.PingOutbound(ctx, inst, "proxy", e.cfg.Ping.URL, timeout); pingErr == nil {
 				speedOnly = true
 			}
 		}
