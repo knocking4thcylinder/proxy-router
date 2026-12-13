@@ -99,6 +99,11 @@ menu. --foreground keeps it attached to the terminal instead.`,
 				// The monitor must be listening before the first click.
 				watchTrayClicks()
 			}
+			original, err := os.Stat(exe)
+			if err != nil {
+				return err
+			}
+			go t.watchExecutable(original)
 			systray.Run(t.ready, nil)
 			// The popover belongs to the tray; don't leave it running alone.
 			panelRequest(panelSocket(dir), "quit", nil)
@@ -248,15 +253,18 @@ func (t *tray) autoUpdateLoop() {
 			continue
 		}
 		delay = iv
+		lock, err := t.lockUpdate()
+		if err != nil {
+			continue
+		}
 		tag, err := t.updateSelf(updateChannel(cfg.AutoUpdate.Channel))
+		lock.Close()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "auto-update: %v\n", err)
 			continue
 		}
 		if tag != "" {
-			// This process keeps running the old code; the next start,
-			// or any panel it opens, uses the new binary.
-			notify("proxy-router updated", tag+" will be used the next time the tray starts.")
+			notify("proxy-router updated", "Restarting the tray with "+tag)
 			return
 		}
 	}
@@ -503,6 +511,7 @@ func (t *tray) build(m trayModel) {
 	}
 	systray.AddSeparator()
 
+	t.onClick(systray.AddMenuItem("Update App and Services", "Check for updates and relaunch the tray after installation"), m.busy, func() { t.manualUpdate(m.outdated) })
 	more := systray.AddMenuItem("More", "")
 	t.onClick(more.AddSubMenuItem("Edit Routing Rules", ""), false, func() {
 		path := filepath.Join(t.dir, "routing.yaml")

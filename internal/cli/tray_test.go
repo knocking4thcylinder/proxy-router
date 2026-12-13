@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/service"
@@ -150,5 +152,33 @@ func TestTrayFlagIcons(t *testing.T) {
 		if !bytes.Equal(serverIcon(name), globe) {
 			t.Errorf("%q should get the globe", name)
 		}
+	}
+}
+
+func TestTrayUpdateStatus(t *testing.T) {
+	tr := &tray{dir: t.TempDir()}
+	lock, err := tr.lockUpdate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if second, err := tr.lockUpdate(); err == nil {
+		second.Close()
+		t.Fatal("overlapping update")
+	}
+	cmd := exec.Command("sh", "-c", "printf '%s\\n' 'current: v1' 'Downloading 50%' 'verifying SHA-256' 'Updating services…' 'updated to v2'")
+	var states []string
+	last, err := readUpdateStatus(cmd, func(s string) { states = append(states, s) })
+	if err != nil || last != "updated to v2" || !slices.Equal(states, []string{"Downloading 50%", "Verifying download…", "Updating services…"}) {
+		t.Fatalf("%v %q %v", states, last, err)
+	}
+}
+
+func TestTransferStatus(t *testing.T) {
+	if got := transferStatus(1<<20, 2<<20, 0, true); !strings.Contains(got, "[==========          ] 50% · 1.0/2.0 MiB") {
+		t.Error(got)
+	}
+	if got := transferStatus(1<<20, 0, 4*time.Second, true); got != "1.0 MiB · waiting 4s" {
+		t.Error(got)
 	}
 }

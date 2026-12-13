@@ -44,7 +44,7 @@ func TestManualUpdateDowngradeSelection(t *testing.T) {
 				fmt.Fprint(w, `{"tag_name":"v0.1.2"}`)
 			}))
 			defer srv.Close()
-			err := runUpdate(tt.want, tt.channel, tt.check, tt.force, &update.Client{API: srv.URL})
+			err := runUpdate(tt.want, tt.channel, tt.check, tt.force, false, &update.Client{API: srv.URL})
 			if tt.wantError == "" && err == nil {
 				return
 			}

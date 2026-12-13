@@ -357,7 +357,7 @@ func TestInstallBeforeReplace(t *testing.T) {
 	errService := errors.New("service update failed")
 	err = Install(t.Context(), client, rel, InstallOptions{
 		Target: target,
-		BeforeReplace: func(source string) error {
+		BeforeReplace: func(source, archive string) error {
 			checkContents(source, "new binary")
 			checkContents(target, "old binary")
 			return errService
@@ -472,5 +472,70 @@ func writeZip(t *testing.T, path string, files map[string]string) {
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReuseArchive(t *testing.T) {
+	name, binary, ok := AssetName(runtime.GOOS, runtime.GOARCH)
+	if !ok {
+		t.Skip("unsupported platform")
+	}
+	srv, data := releaseServer(t, name, binary, []byte("trusted binary"))
+	var start, finish bool
+	c := &Client{API: srv.URL, Progress: func(n, total int64, final bool) {
+		if n == 0 && !final {
+			start = true
+		}
+		if final {
+			finish = n == total && n == int64(len(data))
+		}
+	}}
+	rel, err := c.Latest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), binary)
+	if err = os.WriteFile(target, []byte("old"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	err = Install(t.Context(), c, rel, InstallOptions{Target: target, BeforeReplace: func(source, path string) error {
+		// A second archive request would fail. Metadata and sums remain available.
+		serviceClient := &Client{API: srv.URL}
+		fresh, err := serviceClient.Latest(t.Context())
+		if err != nil {
+			return err
+		}
+		asset := fresh.Assets[name]
+		asset.URL = srv.URL + "/forbidden"
+		fresh.Assets[name] = asset
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		staged, err := VerifyLocalArchive(t.Context(), serviceClient, fresh, t.TempDir(), f)
+		if err != nil {
+			return err
+		}
+		got, err := os.ReadFile(staged)
+		if err != nil || string(got) != "trusted binary" || staged == source {
+			t.Fatalf("private copy %q: %v", got, err)
+		}
+		_, err = VerifyLocalArchive(t.Context(), serviceClient, fresh, t.TempDir(), strings.NewReader("tampered"))
+		if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("tamper check: %v", err)
+		}
+		return nil
+	}})
+	if err != nil || !start || !finish {
+		t.Fatalf("install: %v start=%t finish=%t", err, start, finish)
+	}
+}
+
+func TestProgressEndsOnFailure(t *testing.T) {
+	var final bool
+	c := &Client{Progress: func(_, _ int64, end bool) { final = end }}
+	if err := c.downloadArchive(t.Context(), Asset{URL: "://"}, t.TempDir()); err == nil || !final {
+		t.Fatalf("error=%v final=%t", err, final)
 	}
 }

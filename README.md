@@ -220,6 +220,17 @@ proxy-router update v0.2.0    # pin a version
 proxy-router update --force   # reinstall, or downgrade
 ```
 
+In the tray, choose **Settings → Update app and services** or use the
+same action in the tray menu. It follows the installed build’s channel,
+asks for administrator approval if the TUN service needs updating, and
+relaunches the tray after installation. Running services restart, which
+can briefly interrupt traffic. Stopped services stay stopped.
+
+The terminal shows download progress and how long it has been waiting
+when the transfer stalls. The TUN helper independently verifies a private
+copy of the same archive. An older helper may download its own copy on
+the first upgrade.
+
 ### Nightly builds
 
 Every push to `master` (so every merged PR) rebuilds the rolling

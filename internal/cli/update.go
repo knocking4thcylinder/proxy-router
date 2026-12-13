@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,7 +16,7 @@ import (
 )
 
 func updateCmd() *cobra.Command {
-	var check, force bool
+	var check, force, syncServices bool
 	var channel string
 	cmd := &cobra.Command{
 		Use:   "update [version|channel]",
@@ -40,17 +42,20 @@ auto_update in config.yaml.`,
 			if len(args) == 1 {
 				want = args[0]
 			}
-			return runUpdate(want, channel, check, force, update.NewClient())
+			client := update.NewClient()
+			client.Progress = downloadProgress(passwordDialog)
+			return runUpdate(want, channel, check, force, syncServices, client)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "only check for a newer release")
 	cmd.Flags().BoolVar(&force, "force", false, "install even if the version is the same or older")
 	cmd.Flags().StringVar(&channel, "channel", "", `release channel to follow: "stable" or "nightly"`)
+	cmd.Flags().BoolVar(&syncServices, "sync-services", false, "also refresh installed services when the CLI is current")
 	passwordDialogFlag(cmd)
 	return cmd
 }
 
-func runUpdate(want, channelFlag string, check, force bool, client *update.Client) error {
+func runUpdate(want, channelFlag string, check, force, syncServices bool, client *update.Client) error {
 	if channelFlag != "" && channelFlag != update.StableChannel && channelFlag != update.NightlyChannel {
 		return fmt.Errorf("unknown channel %q; use stable or nightly", channelFlag)
 	}
@@ -122,7 +127,7 @@ func runUpdate(want, channelFlag string, check, force bool, client *update.Clien
 		return nil
 	case cmp < 0 && !allowDowngrade:
 		return fmt.Errorf("%s is older than this build (%s); use --force to downgrade", target, current)
-	case cmp == 0 && !force && !explicitChannel:
+	case cmp == 0 && !force && !explicitChannel && !syncServices:
 		if pinned {
 			fmt.Printf("already at %s\n", current)
 		} else {
@@ -136,8 +141,11 @@ func runUpdate(want, channelFlag string, check, force bool, client *update.Clien
 		Log: func(format string, args ...any) {
 			fmt.Printf(format+"\n", args...)
 		},
-		BeforeReplace: func(source string) error {
-			return manualRelease{target, source, allowDowngrade}.updateServices(rel.Tag)
+		BeforeReplace: func(source, archive string) error {
+			if passwordDialog {
+				fmt.Println("Updating services…")
+			}
+			return manualRelease{target, source, allowDowngrade}.updateServices(rel.Tag, archive)
 		},
 	})
 	if err != nil {
@@ -154,7 +162,7 @@ type manualRelease struct {
 
 const applyServiceUpdate = "apply-service-update"
 
-func (r manualRelease) updateServices(tag string) error {
+func (r manualRelease) updateServices(tag, archive string) error {
 	userT, sysT, err := targets()
 	if err != nil {
 		return err
@@ -167,6 +175,17 @@ func (r manualRelease) updateServices(tag string) error {
 			// Elevate the current CLI before replacing it. The downloaded
 			// release may predate this command and its version checks.
 			args := []string{applyServiceUpdate, tag, r.version}
+			// Keep using the protected installed helper during the transition.
+			// Older helpers only understand tag/version and fetch their own copy.
+			helper, helperErr := service.RootBinary()
+			if helperErr == nil {
+				help, _ := exec.Command(helper, applyServiceUpdate, "--help").Output()
+				if strings.Contains(string(help), "--archive") {
+					args = append(args, "--archive", archive)
+				} else {
+					fmt.Println("Legacy TUN helper needs a separate download for this upgrade.")
+				}
+			}
 			if r.allowDowngrade {
 				args = append(args, "--allow-downgrade")
 			}
@@ -182,6 +201,7 @@ func (r manualRelease) updateServices(tag string) error {
 
 func applyServiceUpdateCmd() *cobra.Command {
 	var rel manualRelease
+	var archive string
 	cmd := &cobra.Command{
 		Use:    applyServiceUpdate + " tag version",
 		Hidden: true,
@@ -208,13 +228,24 @@ func applyServiceUpdateCmd() *cobra.Command {
 			}
 			defer os.RemoveAll(tmp)
 			rel.version = release.Version()
-			rel.source, err = update.DownloadBinary(ctx, client, release, tmp)
+			if archive != "" {
+				src, openErr := openUpdateArchive(archive)
+				if openErr != nil {
+					return openErr
+				}
+				defer src.Close()
+				rel.source, err = update.VerifyLocalArchive(ctx, client, release, tmp, src)
+			} else {
+				client.Progress = downloadProgress(false)
+				rel.source, err = update.DownloadBinary(ctx, client, release, tmp)
+			}
 			if err != nil {
 				return err
 			}
 			return rel.updateInstalledService(service.Target{Scope: service.System})
 		},
 	}
+	cmd.Flags().StringVar(&archive, "archive", "", "verify a locally staged release archive")
 	cmd.Flags().BoolVar(&rel.allowDowngrade, "allow-downgrade", false, "allow installing an older release")
 	return cmd
 }

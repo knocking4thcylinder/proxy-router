@@ -202,10 +202,24 @@ func (p *panel) copyProxyAddr(addr string) {
 }
 
 func (p *panel) settings(m trayModel) fyne.CanvasObject {
-	head := container.NewBorder(nil, nil, p.backHeader("Settings"), pad(0, 0, 0, 6, container.NewCenter(txt(version(), 11, pDim, false, true))))
+	head := p.backHeader("Settings")
+	title, sub := "Update app and services", version()
+	if m.busy {
+		title = m.status
+	}
+	if m.actionErr != "" {
+		sub = firstLine(m.actionErr)
+	}
 	body := container.NewVBox(
 		head,
-		gap(10),
+		gap(6),
+		settingsCard(settingsRow(theme.DownloadIcon(), theme.ColorNameHyperlink, title, sub, imageOf(theme.NavigateNextIcon(), 16), func() {
+			if !m.busy {
+				p.t.manualUpdate(m.outdated)
+				p.refresh()
+			}
+		})),
+		gap(12),
 		sectionLabel("FAILOVER"),
 		gap(5),
 		rounded(pCard, pLine, 12, pad(11, 11, 12, 12, p.switches(m))),
