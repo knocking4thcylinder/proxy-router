@@ -170,9 +170,10 @@ type panel struct {
 	// brings the OpenGL driver, fonts and textures with it).
 	idle *time.Timer
 
-	picker *serverPicker
-	prefs  pickerPrefs
-	order  []panelOrder // rows stay put while a scan updates them
+	release panelRelease // accessed on the Fyne thread
+	picker  *serverPicker
+	prefs   pickerPrefs
+	order   []panelOrder // rows stay put while a scan updates them
 
 	mu         sync.Mutex
 	results    map[string]engine.PingResult // by group + "\x00" + name
@@ -628,6 +629,9 @@ func (p *panel) show(page string) {
 // refresh rebuilds the page when anything on it changed.
 func (p *panel) refresh() {
 	m := p.t.model()
+	if p.page == "settings" && m.autoUpdate && !m.busy && p.release.due() {
+		p.checkRelease()
+	}
 	st, live := readRunStatus(p.t.dir)
 	var obj fyne.CanvasObject
 	var key string
@@ -1038,12 +1042,8 @@ func (p *panel) switches(m trayModel) fyne.CanvasObject {
 	if m.selName == "" {
 		sub = "Choose a server to enable auto-switch."
 	}
-	title := container.NewVBox(
-		txt("Auto-switch", 13, pText, true, false),
-		gap(2),
-		fitText(sub, 240, 11, pMute, false),
-	)
-	var head fyne.CanvasObject = container.NewBorder(nil, nil, title, container.NewCenter(toggleSwitch(on)))
+	icon := panelGlyph("switch", "M3 7h17l-4-4m4 14H3l4 4", pMute, 17)
+	head := settingsContent(icon, "Auto-switch", sub, toggleSwitch(on))
 	if m.selName != "" && !m.busy {
 		head = newTap(head, func() { p.toggleAuto(!on) })
 	}

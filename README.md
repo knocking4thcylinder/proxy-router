@@ -220,9 +220,15 @@ proxy-router update v0.2.0    # pin a version
 proxy-router update --force   # reinstall, or downgrade
 ```
 
-In the tray, choose **Settings → Update app and services** or use the
-same action in the tray menu. It follows the installed build’s channel,
-asks for administrator approval if the TUN service needs updating, and
+On release builds with automatic updates enabled, opening **Settings**
+checks the installed build’s channel for a newer release. The panel caches
+the result for 15 minutes while it stays running. Select **Up to date** to
+check again, or **Check for updates** to check manually when automatic
+updates are disabled. The check only reads release information.
+
+Choose **Install update** when a newer release is available. The tray
+menu’s **Check for Updates** action checks and installs in one step.
+The installer asks for administrator approval if the TUN service needs updating and
 relaunches the tray after installation. Running services restart, which
 can briefly interrupt traffic. Stopped services stay stopped.
 
