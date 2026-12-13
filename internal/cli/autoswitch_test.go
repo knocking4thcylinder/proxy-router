@@ -3,6 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -496,5 +500,51 @@ func TestRangeOfMapped(t *testing.T) {
 	}
 	if rangeOf(e("::ffff:66.201.6.47")) == rangeOf(e("::ffff:66.201.7.1")) {
 		t.Error("unrelated /24s collapsed")
+	}
+}
+
+func TestAutoSwitchConfirmsRefusedDownload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ping" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	inst, err := engine.Start(map[string]any{
+		"log":       map[string]any{"loglevel": "none"},
+		"outbounds": []any{map[string]any{"protocol": "freedom", "tag": "proxy"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	dir := t.TempDir()
+	t.Setenv("PROXY_ROUTER_HOME", dir)
+	st, err := config.LoadState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Manual = []*share.Server{{Name: "test"}}
+	st.SelectAuto(st.Entries()[0], "")
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/ping", "/denied"} {
+		cfg := "ping:\n  url: " + srv.URL + path + "\n  download_url: " + srv.URL + "/download\n"
+		if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(cfg), 0600); err != nil {
+			t.Fatal(err)
+		}
+		sw := newSwitcher(nil)
+		sw.start(context.Background(), runOptions{}, inst, 1, "")
+		select {
+		case r := <-sw.checked:
+			if r.err == nil || r.speedOnly != (path == "/ping") {
+				t.Errorf("%s: err=%v speedOnly=%v", path, r.err, r.speedOnly)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("no check result")
+		}
 	}
 }

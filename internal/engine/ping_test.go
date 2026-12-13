@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -241,5 +242,63 @@ func TestEndpointSpacing(t *testing.T) {
 	// arriving while the second waits is spaced from that start too.
 	if w := ep.spaced(gap, t0.Add(20*time.Millisecond)); w < 1800*time.Millisecond {
 		t.Fatalf("third test waited only %v, want ~2*%v", w, gap)
+	}
+}
+
+func TestPingRejectsFailedResponses(t *testing.T) {
+	addr := connectProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect":
+			http.Redirect(w, r, "/login", http.StatusFound)
+		case "/denied":
+			w.WriteHeader(http.StatusForbidden)
+		case "/auth":
+			w.WriteHeader(http.StatusProxyAuthRequired)
+		default:
+			fmt.Fprint(w, "ok")
+		}
+	})
+	server, err := share.ParseLink("http://" + addr + "#test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/redirect", "/denied", "/auth", "/ok"} {
+		r := Ping(context.Background(), []config.Entry{{Server: server}}, PingOptions{
+			URL: "http://probe.invalid" + path, Timeout: 2 * time.Second,
+		})[0]
+		if path == "/ok" {
+			if r.Err != nil || r.Alive != 1 {
+				t.Errorf("custom 200 response: %+v", r)
+			}
+		} else if r.Err == nil || r.Alive != 0 || r.Latency != 0 {
+			t.Errorf("%s counted as available: %+v", path, r)
+		}
+	}
+}
+
+func TestProbeLatencyRejectsTruncatedBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		fmt.Fprint(w, "partial")
+	}))
+	defer srv.Close()
+	if _, err := probeLatency(context.Background(), srv.Client(), srv.URL); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("truncated response: %v", err)
+	}
+}
+
+type probeStatus int
+
+func (status probeStatus) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: int(status), Status: http.StatusText(int(status)), Body: http.NoBody}, nil
+}
+
+func TestDefaultProbeRequiresNoContent(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusNoContent} {
+		client := probeClient(probeStatus(status), time.Second)
+		_, err := probeLatency(context.Background(), client, share.DefaultProbeURL)
+		if (err == nil) != (status == http.StatusNoContent) {
+			t.Errorf("default probe returned %d: %v", status, err)
+		}
 	}
 }

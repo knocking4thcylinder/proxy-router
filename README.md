@@ -440,6 +440,11 @@ independent endpoints on a fast link, or lower it to reduce contention
 when downloads share bandwidth. When an IP is busy, other IPs can use the
 available slots.
 
+The default latency probe expects HTTP 204. A custom `ping.url` must
+return a 2xx response. A read error in the first 64 KiB fails the probe.
+Use direct URLs for both latency and download tests, since neither follows
+redirects.
+
 With `ping --speed`, each reachable server joins the download queue as
 soon as its latency test finishes. A pool joins once all its members have
 been tested, using the member with the lowest successful latency. The
@@ -519,11 +524,14 @@ instead.
 
 A request that's simply waiting for an answer (long polls, idle
 connections) doesn't count, and nothing is downloaded while traffic flows
-fine. On trouble, it downloads `ping.download_url` through the server. When
-that fails `auto_switch.failures` (2) times in a row (10 seconds apart),
-because the download stalls or takes longer than `auto_switch.timeout`
-(15s), it tests the other eligible servers and switches to the
-fastest working one. With `use --fastest -g group`, it stays within that
+fine. On trouble, it downloads `ping.download_url` through the server.
+If the download site refuses the request or returns no data, the service
+checks `ping.url` through the same server. A successful probe keeps the
+server in use. A stalled download or one that exceeds
+`auto_switch.timeout` (15s) counts as a failure without a second probe.
+After `auto_switch.failures` (2) consecutive failures, 10 seconds apart,
+the service tests the other eligible servers and switches to the fastest
+working one. With `use --fastest -g group`, it stays within that
 subscription. If the server turns out fine, further trouble is ignored for
 a minute, doubling up to 10 minutes while it keeps turning out fine. A
 server that stopped working is left out for 15 minutes; if nothing else
