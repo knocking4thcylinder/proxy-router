@@ -108,6 +108,8 @@ func (panelTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 		return pBg
 	case theme.ColorNameDisabled:
 		return pMute
+	case theme.ColorNameInputBorder:
+		return pLine
 	case theme.ColorNameInputBackground:
 		return pInset
 	case theme.ColorNameForeground:
@@ -133,7 +135,12 @@ func (panelTheme) Size(n fyne.ThemeSizeName) float32 {
 	switch n {
 	case theme.SizeNameInnerPadding:
 		return 7
-	case theme.SizeNamePadding, theme.SizeNameInputBorder:
+	case theme.SizeNameInputRadius:
+		return 10
+	case theme.SizeNameInputBorder:
+		// Fyne also uses this width for the text caret.
+		return 2
+	case theme.SizeNamePadding:
 		return 0
 	case theme.SizeNameText:
 		return 13

@@ -174,7 +174,7 @@ func (p *panel) appRow(edit appRouteEdit, entries []config.Entry) fyne.CanvasObj
 		kind := domainMatch
 		if r.Process != "" {
 			kind = processMatch
-			if filepath.IsAbs(r.Process) && !strings.HasSuffix(r.Process, "/") {
+			if isCommandMatcher(r.Process) {
 				kind = commandMatch
 			}
 		} else if r.IP != "" {

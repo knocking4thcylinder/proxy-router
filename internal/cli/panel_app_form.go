@@ -12,7 +12,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/theme"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 )
@@ -94,6 +93,7 @@ func (p *panel) customApp() fyne.CanvasObject {
 		}))
 	}
 	search := &desktopSearch{p: p}
+	p.prepareSearch(&search.Entry, search)
 	search.ExtendBaseWidget(search)
 	p.desktopSearch = search
 	search.SetPlaceHolder(d.kind.example)
@@ -102,12 +102,8 @@ func (p *panel) customApp() fyne.CanvasObject {
 	}
 	search.SetText(d.value)
 	search.CursorColumn = len([]rune(d.value))
-	field := container.NewBorder(nil, nil, pad(0, 0, 10, 6, imageOf(theme.SearchIcon(), 16)), newTap(pad(9, 9, 8, 10, imageOf(theme.CancelIcon(), 16)), func() {
-		search.SetText("")
-		p.win.Canvas().Focus(search)
-	}), search)
 	body := container.NewVBox(p.backHeader("Add route"), gap(9), rounded(pInset, pNone, 12, pad(4, 4, 4, 4, tabs)),
-		gap(12), rounded(pInset, pLine, 11, pad(4, 4, 1, 1, field)), gap(14))
+		gap(12), search, gap(14))
 	if (d.kind == processMatch || d.kind == commandMatch) && !d.manual {
 		body.Add(p.desktopPicker(search))
 	} else {

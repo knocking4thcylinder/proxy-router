@@ -9,6 +9,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/service"
 	"github.com/knocking4thcylinder/proxy-router/internal/share"
@@ -116,7 +117,20 @@ func TestAppRoutingChoices(t *testing.T) {
 	w.Show()
 	tap := func(x, y float32) { test.TapCanvas(w.Canvas(), fyne.NewPos(x, y)) }
 	p.pickAppServer(appRouteEdit{name: "Telegram"})
-	tap(100, 205)
+	v := p.picker
+	pos := a.Driver().AbsolutePositionForObject
+	if pos(v.search).Y < pos(v.controls).Y+v.controls.Size().Height || pos(v.search).Y+v.search.Size().Height > pos(v.list).Y {
+		t.Fatal("search must sit between routing choices and subscription rows")
+	}
+	if w.Canvas().Focused() != v.search || v.search.Theme().Size(theme.SizeNameInputBorder) < 1 {
+		t.Fatal("missing search focus or visible caret")
+	}
+	test.Type(v.search, "Paris")
+	test.TapCanvas(w.Canvas(), pos(v.search).Add(fyne.NewPos(v.search.Size().Width-15, 15)))
+	if v.search.Text != "" || w.Canvas().Focused() != v.search {
+		t.Fatal("clear did not restore search focus")
+	}
+	tap(100, 160)
 	if got := load()["Telegram"]; !got.Direct || got.Server != "" {
 		t.Fatalf("Direct: %+v", got)
 	}
@@ -127,7 +141,7 @@ func TestAppRoutingChoices(t *testing.T) {
 		t.Fatalf("named server: %+v", got)
 	}
 	p.pickAppServer(appRouteEdit{"Telegram", load()["Telegram"]})
-	tap(100, 155)
+	tap(100, 108)
 	if len(load()) != 0 {
 		t.Fatal("Follow default retained an override")
 	}
@@ -149,7 +163,7 @@ func TestAppRoutingChoices(t *testing.T) {
 		t.Fatal("back lost draft")
 	}
 	tap(100, 205)
-	tap(100, 155)
+	tap(100, 108)
 	if got := load()["ip:203.0.113.0/24"]; !got.Direct || got.IP != "203.0.113.0/24" {
 		t.Fatalf("custom direct: %+v", got)
 	}
@@ -221,7 +235,7 @@ func TestInstalledAppPicker(t *testing.T) {
 		t.Fatal("back lost search")
 	}
 	tap(110, 205)
-	tap(100, 155)
+	tap(100, 108)
 	routes, err := config.LoadAppRoutes(p.t.dir)
 	if r := routes["process:"+bundle]; err != nil || !r.Direct || r.Process != bundle || p.page != "apps" {
 		t.Fatalf("route save: %s %v %v", p.page, routes, err)
@@ -257,7 +271,7 @@ func TestServicePicker(t *testing.T) {
 	if p.page != "appServer" || p.appEdit.name != "Spotify" {
 		t.Fatalf("service: %s %v", p.page, p.appEdit)
 	}
-	tap(100, 155)
+	tap(100, 108)
 	p.show("customApp")
 	tap(210, 80)
 	p.desktopSearch.SetText("https://Docs.Example.com/file?q=sample#part")
@@ -265,7 +279,7 @@ func TestServicePicker(t *testing.T) {
 	if p.page != "appServer" || p.appEdit.route.Domain != "docs.example.com" {
 		t.Fatal(p.page, p.appEdit)
 	}
-	tap(100, 155)
+	tap(100, 108)
 	routes, err := config.LoadAppRoutes(p.t.dir)
 	if err != nil || len(routes) != 2 || !routes["Spotify"].Direct || !routes["domain:docs.example.com"].Direct {
 		t.Fatal(routes, err)

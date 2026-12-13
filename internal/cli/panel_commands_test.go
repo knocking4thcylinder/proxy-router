@@ -38,8 +38,21 @@ func TestAntigravityCommandPicker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "data"), []byte("\x7fELF"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	root := filepath.Dir(dir) + "/"
+	next := filepath.Join(root, "new-version", "antigravity")
+	if err := os.MkdirAll(filepath.Dir(next), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(next, []byte("\xcf\xfa\xed\xfetest"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []string{filepath.Join(home, "antigravity"), filepath.Join(dir, "helper"), filepath.Join(home, ".t3/tools/another/versions/123/antigravity"), filepath.Join(root, "antigravity")} {
+		if commandMatcher(other) != other {
+			t.Fatalf("unrelated command grouped: %s", other)
+		}
+	}
 	commands := commandsIn(append(managedCommandDirs(home), home, "."))
-	if len(commands) != 1 || commands[0].Process != path {
+	if len(commands) != 1 || commands[0].Process != root || commands[0].Name != "Antigravity CLI · T3" {
 		t.Fatal(commands)
 	}
 	a := test.NewApp()
@@ -65,14 +78,17 @@ func TestAntigravityCommandPicker(t *testing.T) {
 	}
 	test.Type(p.desktopSearch, "antigravity-cli")
 	test.TapCanvas(w.Canvas(), fyne.NewPos(106, 205))
-	if p.page != "appServer" || p.appEdit.route.Process != path {
+	if p.page != "appServer" || p.appEdit.route.Process != root {
 		t.Fatal(p.page, p.appEdit)
 	}
 	p.picker.search.SetText(server)
 	p.picker.search.OnSubmitted(server)
 	routes, err := config.LoadAppRoutes(p.t.dir)
-	r := routes["process:"+path]
-	if err != nil || r.Server != server || r.Process != path || r.Group != "manual" {
+	r := routes["process:"+root]
+	if commandMatcher(next) != r.Process || p.processLabel(r.Process) != "Antigravity CLI · T3" || !isCommandMatcher(r.Process) {
+		t.Fatal("updated command lost its CLI route", r)
+	}
+	if err != nil || r.Server != server || r.Process != root || r.Group != "manual" {
 		t.Fatal(routes, err)
 	}
 }

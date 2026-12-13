@@ -31,7 +31,7 @@ func (p *panel) processLabel(process string) string {
 	if strings.EqualFold(filepath.Ext(base), ".app") {
 		return strings.TrimSuffix(base, filepath.Ext(base))
 	}
-	if filepath.IsAbs(process) && !strings.HasSuffix(process, "/") {
+	if isCommandMatcher(process) {
 		return commandLabel(process)
 	}
 	return process
@@ -43,7 +43,11 @@ func (p *panel) desktopAppRow(app desktopApp, kind appMatch) fyne.CanvasObject {
 		glyph = p.processIcon(app.Process, glyph)
 	}
 	icon := container.NewGridWrap(fyne.NewSize(27, 27), glyph)
-	desc := container.NewVBox(fitText(app.Name, 214, 13, pText, true), gap(2), fitText(strings.TrimSuffix(app.Process, "/"), 214, 11, pMute, false))
+	detail := strings.TrimSuffix(app.Process, "/")
+	if antigravityVersions(app.Process) {
+		detail = "All versions in the T3 install folder"
+	}
+	desc := container.NewVBox(fitText(app.Name, 214, 13, pText, true), gap(2), fitText(detail, 214, 11, pMute, false))
 	return pad(8, 8, 11, 11, container.NewHBox(container.NewCenter(icon), gap(11), container.NewCenter(desc), layout.NewSpacer(), panelChevron()))
 }
 

@@ -357,8 +357,10 @@ the route immediately.
 - **CLI** searches native executables on your PATH, in common install
   directories and in T3's managed tool directories. For Antigravity,
   search for `antigravity-cli` and choose the T3 or standalone copy you
-  actually run. A rule matches the resolved executable path. If an update
-  changes that path, select the new version. For scripts and launchers,
+  actually run. **Antigravity CLI · T3** matches every executable in T3’s
+  dedicated Antigravity versions folder, including future versions. It
+  leaves the standalone CLI and desktop app separate. Other commands
+  match the resolved executable path. For scripts and launchers,
   the process that opens the socket may be a shared interpreter or a
   helper. Selecting that process can affect other commands too.
 - **Services** searches the local catalog by name or domain. Select

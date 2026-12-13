@@ -69,11 +69,12 @@ func commandsIn(dirs []string) []desktopApp {
 					continue
 				}
 			}
-			if seen[path] || !nativeCommand(path) {
+			matcher := commandMatcher(path)
+			if seen[matcher] || !nativeCommand(path) {
 				continue
 			}
-			seen[path] = true
-			apps = append(apps, desktopApp{Name: commandLabel(path), Process: path})
+			seen[matcher] = true
+			apps = append(apps, desktopApp{Name: commandLabel(matcher), Process: matcher})
 		}
 	}
 	return apps
@@ -102,7 +103,30 @@ func nativeCommand(path string) bool {
 	return false
 }
 
+// T3 replaces the version component on upgrade. Xray treats a trailing
+// slash as a directory prefix, including versions installed after startup.
+func antigravityVersions(path string) bool {
+	return filepath.IsAbs(path) && strings.HasSuffix(path, "/.t3/tools/antigravity-acp/"+runtime.GOOS+"-"+runtime.GOARCH+"/versions/")
+}
+
+func commandMatcher(path string) string {
+	if filepath.Base(path) == "antigravity" {
+		root := filepath.Dir(filepath.Dir(path)) + "/"
+		if antigravityVersions(root) {
+			return root
+		}
+	}
+	return path
+}
+
+func isCommandMatcher(path string) bool {
+	return filepath.IsAbs(path) && (!strings.HasSuffix(path, "/") || antigravityVersions(path))
+}
+
 func commandLabel(path string) string {
+	if antigravityVersions(path) {
+		return "Antigravity CLI · T3"
+	}
 	name := filepath.Base(path)
 	if name == "antigravity" && strings.Contains(path, "/.t3/tools/antigravity-acp/") {
 		version := filepath.Base(filepath.Dir(path))
