@@ -229,6 +229,11 @@ and a scheduled run does the same once a day. Its version looks like
 increasing, the tag stays `nightly`, and the version is carried in the
 release name. Being a prerelease, it never becomes the "latest" release.
 
+Manual runs of [Nightly](.github/workflows/master-nightly.yml) on other
+branches or tags produce downloadable workflow artifacts. Only a run on
+`master` whose commit still matches the branch tip can update the shared
+prerelease.
+
 Install a nightly once and automatic updates keep following the nightly
 channel, because the build remembers where it came from:
 
