@@ -28,6 +28,7 @@ type atlasServer struct {
 }
 
 type atlasRule struct {
+	RuleLabel
 	Key, Title, Kind, Value string
 	Group, Server           string
 	Direct, Blocked         bool
@@ -111,9 +112,18 @@ func (p *panel) atlasState() (atlasState, error) {
 		a.Problem = err.Error()
 		return a, nil
 	}
+	labels, err := loadRuleLabels(t.dir)
+	if err != nil {
+		a.Problem = err.Error()
+		a.Revision = ""
+	} else if a.Revision != "" {
+		a.Revision = labels.revision(routes)
+	}
 	entries := state.Entries()
 	for _, key := range slices.Sorted(maps.Keys(routes)) {
-		a.Rules = append(a.Rules, atlasItem(appRouteEdit{key, routes[key]}, entries))
+		item := atlasItem(appRouteEdit{key, routes[key]}, entries)
+		item.RuleLabel = labels[key]
+		a.Rules = append(a.Rules, item)
 	}
 	cache := loadPingCache(t.dir)
 	for _, en := range entries {
@@ -133,6 +143,8 @@ func (p *panel) atlasState() (atlasState, error) {
 }
 
 type atlasRequest struct {
+	RuleLabel
+	PreviousSection                    string
 	Action, Kind, Value, Key, Revision string
 	Group, Name                        string
 	Enabled, Direct                    bool
@@ -154,39 +166,6 @@ func (q atlasRequest) draft() (appRouteEdit, error) {
 		return (appRouteDraft{kind: ipMatch, value: q.Value}).edit()
 	}
 	return appRouteEdit{}, errors.New("Unknown match type")
-}
-
-func (q atlasRequest) changeRule(dir string) error {
-	routes, err := config.LoadAppRoutes(dir)
-	if err != nil {
-		return err
-	}
-	if routes.Revision() != q.Revision {
-		return errors.New("Rules changed. Reopen this rule and try again.")
-	}
-	r, ok := routes[q.Key]
-	edit := appRouteEdit{q.Key, r}
-	if q.Key == "" && q.Action == "save" {
-		edit, err = q.draft()
-		if err != nil {
-			return err
-		}
-		if _, exists := routes[edit.name]; exists {
-			return errors.New("Already assigned. Edit the existing rule.")
-		}
-	} else if !ok {
-		return errors.New("Rule no longer exists")
-	}
-	if q.Action == "delete" {
-		return edit.remove(dir)
-	}
-	if q.Direct {
-		q.Group, q.Name = "", ""
-	} else if q.Name == "" || q.Group == "" {
-		return errors.New("Choose a destination")
-	}
-	appTarget{serverID{q.Group, q.Name}, q.Direct}.apply(&edit.route)
-	return edit.save(dir)
 }
 
 func (p *panel) atlasAction(q atlasRequest) (any, error) {
@@ -215,7 +194,7 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 		return append([]desktopApp{}, listDesktopApps()...), nil
 	case "commands":
 		return append([]desktopApp{}, listCommands()...), nil
-	case "save", "delete":
+	case "save", "delete", "section", "sectionTarget":
 		return nil, q.changeRule(t.dir)
 	case "validate":
 		edit, err := q.draft()

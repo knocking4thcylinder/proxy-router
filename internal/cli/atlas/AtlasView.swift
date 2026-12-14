@@ -26,7 +26,7 @@ struct Row: ButtonStyle {
             control.label.padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
                 .contentShape(Rectangle())
                 .background(selected ? Color(rgb: 0x302e45) : Color.white.opacity(hover ? 0.065 : 0),
-                            in: RoundedRectangle(cornerRadius: 9))
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .opacity(control.isPressed ? 0.65 : 1)
                 .onHover { hover = $0 }
         }
@@ -64,21 +64,23 @@ struct AtlasView: View {
         .frame(width: 340).fixedSize(horizontal: false, vertical: true)
         .background(Color(rgb: 0x1c1d23))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.095)))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.095)))
         .foregroundStyle(Color.ink).font(.system(size: 14))
         .preferredColorScheme(.dark).tint(.relay).buttonStyle(.plain)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             if height > 0 { resize(height) }
         }
         .onExitCommand { if model.page == .home { dismiss() } else { model.back() } }
-        .onChange(of: model.page) { _ in searching = model.page == .servers || model.page == .add || model.page == .route }
+        .onChange(of: model.page) { _ in searching = [.servers, .add, .match, .route, .groupRoute].contains(model.page) }
     }
 
     @ViewBuilder func content(_ state: Snapshot) -> some View {
         switch model.page {
         case .home: EmptyView()
-        case .add: add(state)
-        case .servers, .route: picker(state)
+        case .add, .match: add(state)
+        case .editor: ruleEditor(state)
+        case .group, .confirmGroup, .ungroup: groupEditor(state)
+        case .servers, .route, .groupRoute: picker(state)
         case .delete: confirm
         case .mode: modes(state)
         case .settings: settings(state)
@@ -95,7 +97,13 @@ struct AtlasView: View {
         switch model.page {
         case .home: return ""
         case .servers: return "Default server"
-        case .route, .delete: return model.editing?.Title ?? "Choose a route"
+        case .route, .groupRoute: return "Destination"
+        case .editor: return model.adding ? "New rule" : "Edit rule"
+        case .match: return "Change match"
+        case .group: return "Edit group"
+        case .confirmGroup: return "Change group destination"
+        case .ungroup: return "Ungroup rules"
+        case .delete: return model.editing?.displayName ?? "Delete rule"
         case .settings: return "Settings"
         case .mode: return "Traffic mode"
         case .add: return "Add rule"
@@ -110,7 +118,7 @@ struct AtlasView: View {
                 .accessibilityLabel("Back")
             Text(title).font(.system(size: 18, weight: .semibold)).lineLimit(1).help(title)
             Spacer()
-            if model.page == .route, let r = model.editing, model.domains[r.Key] != nil {
+            if model.page == .editor, let r = model.editing, model.domains[r.Key] != nil {
                 Button("Domains") { model.show(.domains) }.foregroundStyle(Color.relay).font(.caption)
             }
         }
@@ -126,8 +134,9 @@ struct AtlasView: View {
                             Text("Default server").foregroundStyle(Color.muted).font(.system(size: 12))
                             HStack(spacing: 5) {
                                 if let current = s.find(s.Current) {
-                                    flag(current)
-                                    Text(current.Label).lineLimit(1).truncationMode(.middle)
+                                    if !current.Flag.isEmpty { flag(current) }
+                                    Text(current.Label).lineLimit(2).minimumScaleFactor(0.82)
+                                        .multilineTextAlignment(.leading).truncationMode(.tail)
                                 } else { Text("Choose server") }
                                 Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Color.relay)
                             }.font(.system(size: 17, weight: .semibold))
@@ -136,7 +145,7 @@ struct AtlasView: View {
                     Text(s.Note).font(.system(size: 12)).foregroundStyle(Color.muted)
                         .lineLimit(2).help(s.Note)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button { model.show(.settings) } label: {
                     Image(systemName: "gearshape").font(.system(size: 18)).frame(width: 32, height: 32)
                         .background(Color.black.opacity(0.24), in: Circle())
@@ -150,29 +159,14 @@ struct AtlasView: View {
             .background(LinearGradient(colors: [Color(rgb: 0x22222c), Color(rgb: 0x272644)],
                                        startPoint: .leading, endPoint: .trailing))
             Divider()
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(s.Rules, id: \.Key) { rule in
-                        Button { model.edit(rule) } label: {
-                            HStack(spacing: 8) {
-                                symbol(rule.Kind, rule.Title, rule.Value)
-                                Text(rule.Title).lineLimit(1).help(rule.Value)
-                                line(rule).frame(minWidth: 9)
-                                ViewThatFits(in: .horizontal) {
-                                    destination(rule, s).fixedSize()
-                                    destination(rule, s).frame(width: 132, alignment: .trailing)
-                                }.layoutPriority(1)
-                            }.opacity(s.Icon == "on" && s.Tun ? 1 : 0.62)
-                        }.buttonStyle(Row()).onHover { over in
-                            model.preview = over && !rule.Direct && !rule.Blocked ? rule.target : nil
-                        }
-                    }
-                }
-            }.frame(height: CGFloat(min(5, s.Rules.count)) * 43).padding(.horizontal, 13).padding(.top, 7)
+            ruleList(s)
             Button { model.category = "Services"; model.show(.add) } label: {
-                Label("Add rule", systemImage: "plus").foregroundStyle(Color.relay)
-            }.buttonStyle(Row()).padding(.horizontal, 13).disabled(s.Revision.isEmpty)
-        }.padding(.bottom, 6)
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").frame(width: 19)
+                    Text("Add rule")
+                }.foregroundStyle(Color.relay)
+            }.buttonStyle(Row()).padding(.horizontal, 12).disabled(s.Revision.isEmpty)
+        }.padding(.bottom, 12)
     }
 
     func power(_ s: Snapshot) -> some View {

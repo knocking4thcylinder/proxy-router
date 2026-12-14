@@ -15,6 +15,8 @@ struct Server: Decodable {
 struct Rule: Decodable {
     let Key, Title, Kind, Value, Group, Server: String
     let Direct, Blocked: Bool
+    let Alias, Section: String
+    var displayName: String { Alias.isEmpty ? Title : Alias }
     var target: Target { Target(Group: Group, Name: Server) }
 }
 
@@ -32,7 +34,22 @@ struct Program: Decodable {
     let Name, Process: String
 }
 
-enum Page { case home, servers, add, route, delete, settings, files, mode, domains }
+enum Page {
+    case home, servers, add, editor, match, route, delete, settings, files, mode, domains
+    case group, groupRoute, confirmGroup, ungroup
+}
+
+struct RuleSection: Identifiable {
+    let id: String
+    let rules: [Rule]
+    static func sections(_ rules: [Rule]) -> [RuleSection] {
+        let groups = Dictionary(grouping: rules, by: \.Section)
+        return groups.keys.sorted { a, b in
+            if a.isEmpty || b.isEmpty { return !a.isEmpty }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }.map { RuleSection(id: $0, rules: groups[$0] ?? []) }
+    }
+}
 
 final class PanelModel: ObservableObject {
     @Published var snapshot: Snapshot?
@@ -47,6 +64,13 @@ final class PanelModel: ObservableObject {
     @Published var category = "Services"
     @Published var scope = "All"
     @Published var preview: Target?
+    @Published var alias = ""
+    @Published var section = ""
+    @Published var collapsed = Set<String>()
+    @Published var destination: Target?
+    @Published var direct = false
+    var originalKey = ""
+    var originalSection = ""
     var editing: Rule?
     var revision = ""
     var adding = false
@@ -110,13 +134,15 @@ final class PanelModel: ObservableObject {
         preview = nil
         error = ""
         page = next
-        if next == .add { loadCategory() }
+        if next == .add || next == .match { loadCategory() }
     }
 
     func back() {
         switch page {
-        case .route: show(adding ? .add : .home)
-        case .delete, .domains: show(.route)
+        case .editor: show(adding ? .add : .home)
+        case .route, .delete, .domains, .match: show(.editor)
+        case .groupRoute, .ungroup: show(.group)
+        case .confirmGroup: show(.groupRoute)
         case .mode, .files: show(.settings)
         default: show(.home)
         }
@@ -137,21 +163,36 @@ final class PanelModel: ObservableObject {
     }
 
     func edit(_ rule: Rule, new: Bool = false, kind: String = "") {
-        editing = rule
+        originalKey = new ? "" : rule.Key
+        alias = rule.Alias
+        section = rule.Section
+        direct = rule.Direct
+        destination = rule.Server.isEmpty ? nil : rule.target
         adding = new
         revision = snapshot?.Revision ?? ""
+        setMatch(rule, kind: kind)
+    }
+
+    private func setMatch(_ rule: Rule, kind: String) {
+        editing = rule
         draftKind = kind
         if domains.isEmpty && rule.Kind == "Services" {
             request("catalog") { (values: [String: [String]]) in self.domains = values }
         }
-        show(.route)
+        show(.editor)
     }
 
     func draft(_ kind: String, _ value: String) {
         let token = generation
         request("validate", ["Kind": kind, "Value": value]) { (rule: Rule) in
             guard self.generation == token else { return }
-            if let old = self.snapshot?.Rules.first(where: { $0.Key == rule.Key }) {
+            if self.page == .match {
+                if rule.Key != self.originalKey && self.snapshot?.Rules.contains(where: { $0.Key == rule.Key }) == true {
+                    self.error = "This match already has a rule."
+                    return
+                }
+                self.setMatch(rule, kind: kind)
+            } else if let old = self.snapshot?.Rules.first(where: { $0.Key == rule.Key }) {
                 self.edit(old)
             } else {
                 self.edit(rule, new: true, kind: kind)
@@ -171,12 +212,35 @@ final class PanelModel: ObservableObject {
         }
     }
 
-    func assign(_ target: Target? = nil, delete: Bool = false) {
+    func selectDestination(_ target: Target?) {
+        destination = target
+        direct = target == nil
+        show(page == .groupRoute ? .confirmGroup : .editor)
+    }
+
+    func saveRule(delete: Bool = false) {
         guard let r = editing else { return }
+        collapsed.remove(section.trimmingCharacters(in: .whitespacesAndNewlines))
         change(delete ? "delete" : "save",
-               ["Key": adding ? "" : r.Key, "Kind": draftKind, "Value": r.Value,
-                "Revision": revision, "Direct": target == nil,
-                "Group": target?.Group ?? "", "Name": target?.Name ?? ""], to: .home)
+               ["Key": originalKey, "Kind": draftKind, "Value": r.Value,
+                "Alias": alias, "Section": section, "Revision": revision, "Direct": direct,
+                "Group": destination?.Group ?? "", "Name": destination?.Name ?? ""], to: .home)
+    }
+
+    func editGroup(_ name: String) {
+        revision = snapshot?.Revision ?? ""
+        originalSection = name
+        section = name
+        direct = false
+        destination = nil
+        show(.group)
+    }
+
+    func saveGroup(target: Bool = false, remove: Bool = false) {
+        change(target ? "sectionTarget" : "section",
+               ["PreviousSection": originalSection, "Section": remove ? "" : section,
+                "Revision": revision, "Direct": direct,
+                "Group": destination?.Group ?? "", "Name": destination?.Name ?? ""], to: .home)
     }
 
     func checkUpdate() {
