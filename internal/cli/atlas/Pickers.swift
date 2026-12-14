@@ -126,6 +126,12 @@ extension AtlasView {
             if global {
                 Text("Applies to traffic without a matching rule.").font(.callout).foregroundStyle(Color.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
+                Button { model.change("default", ["Direct": true], to: .home) } label: {
+                    HStack { Label("Direct", systemImage: "arrow.right.to.line"); Spacer()
+                        if s.Default == "direct" { Image(systemName: "checkmark") }
+                        else { Text("Bypass the proxy").foregroundStyle(Color.muted).font(.caption) }
+                    }
+                }.buttonStyle(Row(selected: s.Default == "direct"))
             } else {
                 if model.page == .route, model.editing?.Blocked == true {
                     Text("Server unavailable. This rule blocks traffic until you choose another route.")
@@ -156,11 +162,11 @@ extension AtlasView {
                     }
                     if matches.isEmpty { Text("No matching servers").foregroundStyle(Color.muted).padding() }
                     ForEach(Array(matches.enumerated()), id: \.offset) { _, server in
-                        serverRow(server, selected: global ? server.target == s.Current : server.target == model.destination)
+                        serverRow(server, selected: global ? s.Default == "proxy" && server.target == s.Current : server.target == model.destination)
                     }
                 }
             }.frame(height: 215).id(model.query + model.scope)
-        }.disabled(model.pending)
+        }
     }
 
     func choose(_ server: Server) {

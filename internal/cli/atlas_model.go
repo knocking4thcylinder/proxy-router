@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -57,6 +59,7 @@ func atlasItem(e appRouteEdit, entries []config.Entry) atlasRule {
 
 type atlasState struct {
 	Status, Icon, Note, Problem, Revision                   string
+	Default                                                 string
 	Connected, Foreground, Tun, Busy, Auto, Login, Outdated bool
 	Current                                                 serverID
 	Rules                                                   []atlasRule
@@ -76,7 +79,13 @@ func (p *panel) atlasState() (atlasState, error) {
 		Connected: m.connected, Foreground: m.foreground, Tun: m.tun, Busy: m.busy,
 		Auto: m.auto || m.autoSet, Login: m.autostart, Outdated: m.outdated,
 		Current:   serverID{m.selGroup, m.selName},
+		Default:   "proxy",
 		Addresses: map[string]string{}, Rules: []atlasRule{}, Servers: []atlasServer{},
+	}
+	if cfg, cfgErr := config.Load(t.dir); cfgErr == nil {
+		if rules, rulesErr := config.LoadRules(cfg.RulesPath()); rulesErr == nil {
+			a.Default = rules.Default
+		}
 	}
 	if m.configErr != "" {
 		a.Problem = m.configErr
@@ -148,6 +157,32 @@ type atlasRequest struct {
 	Action, Kind, Value, Key, Revision string
 	Group, Name                        string
 	Enabled, Direct                    bool
+}
+
+func setAtlasDefault(dir, value string) error {
+	cfg, err := config.Load(dir)
+	if err != nil {
+		return err
+	}
+	rules, err := config.LoadRules(cfg.RulesPath())
+	if err != nil {
+		return err
+	}
+	rules.Default = value
+	data, err := os.ReadFile(cfg.RulesPath())
+	if err != nil {
+		return err
+	}
+	linePattern := regexp.MustCompile(`(?m)^(\s*default\s*:\s*)([^\r\n#]*)(.*)$`)
+	updated := linePattern.ReplaceAllString(string(data), `${1}`+value+`${3}`)
+	if updated == string(data) && !linePattern.Match(data) {
+		updated = string(data)
+		if len(updated) > 0 && !strings.HasSuffix(updated, "\n") {
+			updated += "\n"
+		}
+		updated += "default: " + value + "\n"
+	}
+	return config.WriteFileAtomic(cfg.RulesPath(), []byte(updated), 0600)
 }
 
 func (q atlasRequest) draft() (appRouteEdit, error) {
@@ -232,6 +267,9 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 			if !t.selectServer(id.Group, id.Name) {
 				return nil, errors.New("Could not select that server")
 			}
+			if err := setAtlasDefault(t.dir, "proxy"); err != nil {
+				return nil, err
+			}
 			p.prefs.remember(id)
 		} else {
 			p.prefs.Saved = slices.DeleteFunc(p.prefs.Saved, func(s serverID) bool { return s == id })
@@ -240,6 +278,12 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 			}
 		}
 		return nil, p.prefs.store(t.dir)
+	case "default":
+		value := "proxy"
+		if q.Direct {
+			value = "direct"
+		}
+		return nil, setAtlasDefault(t.dir, value)
 	case "fastest":
 		t.run("Testing servers…", false, "use", "--fastest")
 	case "ping":

@@ -244,6 +244,7 @@ final class PanelModel: ObservableObject {
     }
 
     func checkUpdate() {
+        guard !pending else { return }
         pending = true
         request("check") { (latest: String) in
             self.pending = false

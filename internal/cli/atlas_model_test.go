@@ -4,6 +4,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -11,6 +13,24 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/share"
 )
+
+func TestAtlasDefaultRoutePreservesRoutingFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "routing.yaml"), []byte("# keep this note\ndefault: proxy # keep this comment\ndomain_strategy: AsIs\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAtlasDefault(dir, "direct"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "routing.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if !strings.Contains(got, "# keep this note") || !strings.Contains(got, "# keep this comment") || !strings.Contains(got, "default: direct") {
+		t.Fatalf("routing file changed unexpectedly: %s", got)
+	}
+}
 
 func TestAtlasChangesPreserveSelection(t *testing.T) {
 	dir := t.TempDir()
