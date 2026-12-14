@@ -284,6 +284,10 @@ const (
 	panelIdleExit = panelRescan
 )
 
+// SwiftUI builds replace only the presentation loop. Both frontends own
+// the same single-instance lock, tray socket and service controller.
+var nativePanel func(*panel, net.Listener) error
+
 func (p *panel) run() error {
 	// One panel serves every click: a second launch brings the running
 	// window forward instead of opening another one. The lock lasts for
@@ -318,6 +322,9 @@ func (p *panel) run() error {
 	}()
 
 	p.prefs.load(p.t.dir)
+	if nativePanel != nil {
+		return nativePanel(p, ln)
+	}
 	p.app = app.NewWithID("io.github.knocking4thcylinder.proxy-router")
 	p.app.Settings().SetTheme(panelTheme{})
 	if icon, err := trayIcons.ReadFile("icons/app.png"); err == nil {
