@@ -160,14 +160,18 @@ func serviceIcon(name string) fyne.CanvasObject {
 
 func (p *panel) appRow(edit appRouteEdit, entries []config.Entry) fyne.CanvasObject {
 	r := edit.route
-	dest := appDestination(r, 139)
+	assigned := r.Direct || r.Server != ""
+	dest := appDestination(r, 118)
 	if r.Server != "" {
 		if _, ok := r.Resolve(entries); !ok {
-			dest = container.NewVBox(txt("Blocked", 12, pBad, true, false), fitText(r.Server, 135, 10.5, pMute, false))
+			dest = container.NewVBox(txt("Blocked", 12, pBad, true, false), fitText(r.Server, 118, 10.5, pMute, false))
 		}
 	}
 	var icon fyne.CanvasObject
-	width := max(80, 224-dest.MinSize().Width)
+	width := 224 - dest.MinSize().Width
+	if assigned {
+		width -= 24
+	}
 	var title fyne.CanvasObject = fitText(edit.title(), width, 13, pText, true)
 	switch {
 	case r.Domain != "", r.Process != "", r.IP != "":
@@ -191,8 +195,53 @@ func (p *panel) appRow(edit appRouteEdit, entries []config.Entry) fyne.CanvasObj
 	default:
 		icon = serviceIcon(edit.name)
 	}
-	row := container.NewHBox(container.NewCenter(container.NewGridWrap(fyne.NewSize(25, 25), icon)), gap(9), container.NewCenter(title), layout.NewSpacer(), gap(6), container.NewCenter(dest), gap(5), panelChevron())
-	return newTap(container.NewGridWrap(fyne.NewSize(panelWidth-32, 57), pad(0, 0, 12, 10, row)), func() { p.pickAppServer(edit) })
+	row := container.NewHBox(container.NewCenter(container.NewGridWrap(fyne.NewSize(25, 25), icon)), gap(9), container.NewCenter(title), layout.NewSpacer(), gap(6), container.NewCenter(dest))
+	var remove fyne.CanvasObject
+	if assigned {
+		trash := panelGlyph("trash", "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7", pMute, 17)
+		remove = newTap(pad(0, 0, 10, 12, container.NewCenter(trash)), func() { p.confirmDeleteRule(edit) })
+	} else {
+		row.Add(gap(5))
+		row.Add(panelChevron())
+	}
+	open := newTap(pad(0, 0, 12, 8, row), func() { p.pickAppServer(edit) })
+	return container.NewGridWrap(fyne.NewSize(panelWidth-32, 57), container.NewBorder(nil, nil, nil, remove, open))
+}
+
+func (p *panel) confirmDeleteRule(edit appRouteEdit) {
+	title := edit.title()
+	if edit.route.Process != "" {
+		title = p.processLabel(edit.route.Process)
+	}
+	var popup *widget.PopUp
+	cancel := button("Cancel", pText, func() { popup.Hide() })
+	remove := button("Delete", pBad, func() {
+		popup.Hide()
+		if err := edit.remove(p.t.dir); err != nil {
+			notify("Couldn’t delete rule", err.Error())
+		}
+		p.show("apps")
+	})
+	content := container.NewVBox(txt("Delete rule?", 16, pText, true, false), gap(12),
+		fitText(title, 245, 13, pAccInk, true), gap(6),
+		txt("Traffic will follow your remaining rules", 12, pMute, false, false),
+		txt("and default route.", 12, pMute, false, false), gap(16),
+		container.NewGridWithColumns(2, pad(0, 0, 0, 4, cancel), pad(0, 0, 4, 0, remove)))
+	popup = widget.NewModalPopUp(pad(16, 16, 16, 16, content), p.win.Canvas())
+	popup.Show()
+}
+
+// A refresh or another editor may have changed the rule during confirmation.
+func (e appRouteEdit) remove(dir string) error {
+	routes, err := config.LoadAppRoutes(dir)
+	if err != nil {
+		return err
+	}
+	if routes[e.name] != e.route {
+		return fmt.Errorf("The rule changed. Check it and try again.")
+	}
+	delete(routes, e.name)
+	return routes.Save(dir)
 }
 
 func appStatus(tun bool, st runStatus, routes config.AppRoutes) (string, color.Color) {

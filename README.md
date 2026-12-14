@@ -338,7 +338,10 @@ once. Both services can run in the same browser. Other connections use
 your existing rules and default. You can change the default server or
 use auto-switch without changing either assignment.
 
-The panel lists assigned routes first. Select a row to choose an exact
+The panel lists assigned routes first. To delete a rule, click the trash
+icon on its row and confirm **Delete**. Other assignments stay in place.
+A suggested service may still appear under **Using default**.
+Select a row to choose an exact
 subscription server, **Direct** (connect without a proxy), or **Follow
 default** (remove the assignment). Direct connections use your own
 network address. Follow default still respects your manual rules. If a
