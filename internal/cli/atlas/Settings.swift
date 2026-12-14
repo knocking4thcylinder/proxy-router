@@ -71,14 +71,16 @@ extension AtlasView {
                     }.buttonStyle(Row()).help("Copy address")
                 }
             }
-            if model.pending || s.Busy {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.mini).frame(width: 19)
-                    Text(s.Busy ? s.Status : "Working…").font(.caption).foregroundStyle(Color.muted)
-                    Spacer()
-                }.padding(8)
+            HStack(spacing: 8) {
+                if model.pending || s.Busy { ProgressView().controlSize(.mini).frame(width: 19) }
+                else { Color.clear.frame(width: 19, height: 1) }
+                Text(s.Busy ? s.Status : (model.pending ? "Checking for updates…" : ""))
+                    .font(.caption).foregroundStyle(Color.muted)
+                Spacer()
             }
-        }.disabled(model.pending)
+            .padding(8).frame(height: 29)
+            .opacity(model.pending || s.Busy ? 1 : 0)
+        }
     }
 
     func modes(_ s: Snapshot) -> some View {

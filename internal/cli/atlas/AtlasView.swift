@@ -96,7 +96,7 @@ struct AtlasView: View {
     var title: String {
         switch model.page {
         case .home: return ""
-        case .servers: return "Default server"
+        case .servers: return "Default route"
         case .route, .groupRoute: return "Destination"
         case .editor: return model.adding ? "New rule" : "Edit rule"
         case .match: return "Change match"
@@ -131,9 +131,12 @@ struct AtlasView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Button { model.show(.servers) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Default server").foregroundStyle(Color.muted).font(.system(size: 12))
+                            Text("Default route").foregroundStyle(Color.muted).font(.system(size: 12))
                             HStack(spacing: 5) {
-                                if let current = s.find(s.Current) {
+                                if s.Default == "direct" {
+                                    Image(systemName: "arrow.right.to.line").foregroundStyle(Color.relay)
+                                    Text("Direct")
+                                } else if let current = s.find(s.Current) {
                                     if !current.Flag.isEmpty { flag(current) }
                                     Text(current.Label).lineLimit(2).minimumScaleFactor(0.82)
                                         .multilineTextAlignment(.leading).truncationMode(.tail)
@@ -153,7 +156,7 @@ struct AtlasView: View {
             }
             .padding(.leading, 19).padding(.trailing, 9).frame(height: 112)
             .background(alignment: .trailing) {
-                AtlasMap(server: s.find(model.preview ?? s.Current))
+                AtlasMap(server: s.Default == "direct" ? nil : s.find(model.preview ?? s.Current))
                     .opacity(s.Icon == "on" ? 0.92 : 0.23)
             }
             .background(LinearGradient(colors: [Color(rgb: 0x22222c), Color(rgb: 0x272644)],
