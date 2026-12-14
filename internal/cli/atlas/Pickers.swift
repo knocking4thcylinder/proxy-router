@@ -61,7 +61,7 @@ extension AtlasView {
             if kind == "IP" {
                 Text("Use an IPv4 or IPv6 address, or a subnet such as 203.0.113.0/24.")
                     .foregroundStyle(Color.muted).font(.callout)
-                Button("Choose route") { model.draft(kind, query) }
+                Button("Use address") { model.draft(kind, query) }
                     .buttonStyle(.borderedProminent).disabled(query.isEmpty)
             } else {
                 ScrollView {
@@ -102,7 +102,7 @@ extension AtlasView {
         let key = kind == "Preset" ? value : "process:" + value
         let assigned = s.Rules.first { $0.Key == key }
         return Button {
-            if let rule = assigned { model.edit(rule) } else { model.draft(kind, value) }
+            if let rule = assigned, model.page != .match { model.edit(rule) } else { model.draft(kind, value) }
         } label: {
             HStack {
                 symbol(model.category, name, value)
@@ -127,16 +127,16 @@ extension AtlasView {
                 Text("Applies to traffic without a matching rule.").font(.callout).foregroundStyle(Color.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
             } else {
-                if model.editing?.Blocked == true {
+                if model.page == .route, model.editing?.Blocked == true {
                     Text("Server unavailable. This rule blocks traffic until you choose another route.")
                         .font(.callout).foregroundStyle(Color.danger)
                 }
-                Button { model.assign() } label: {
+                Button { model.selectDestination(nil) } label: {
                     HStack { Label("Direct", systemImage: "arrow.right.to.line"); Spacer()
-                        if model.editing?.Direct == true { Image(systemName: "checkmark") }
+                        if model.direct { Image(systemName: "checkmark") }
                         else { Text("Bypass the proxy").foregroundStyle(Color.muted).font(.caption) }
                     }
-                }.buttonStyle(Row(selected: model.editing?.Direct == true))
+                }.buttonStyle(Row(selected: model.direct))
             }
             search("Search servers") {
                 if matches.count == 1, let server = matches.first { choose(server) }
@@ -156,23 +156,17 @@ extension AtlasView {
                     }
                     if matches.isEmpty { Text("No matching servers").foregroundStyle(Color.muted).padding() }
                     ForEach(Array(matches.enumerated()), id: \.offset) { _, server in
-                        serverRow(server, selected: global ? server.target == s.Current : server.target == model.editing?.target)
+                        serverRow(server, selected: global ? server.target == s.Current : server.target == model.destination)
                     }
                 }
             }.frame(height: 215).id(model.query + model.scope)
-            if !global && !model.adding {
-                Divider()
-                Button { model.show(.delete) } label: {
-                    Label("Delete rule", systemImage: "trash").foregroundStyle(Color.danger)
-                }.buttonStyle(Row())
-            }
         }.disabled(model.pending)
     }
 
     func choose(_ server: Server) {
         if model.page == .servers {
             model.change("select", ["Group": server.Group, "Name": server.Name], to: .home)
-        } else { model.assign(server.target) }
+        } else { model.selectDestination(server.target) }
     }
 
     func serverRow(_ server: Server, selected: Bool) -> some View {
@@ -200,7 +194,7 @@ extension AtlasView {
         VStack(spacing: 12) {
             Text("Delete this rule? Traffic will follow the default routing policy.")
                 .foregroundStyle(Color.muted)
-            Button { model.assign(delete: true) } label: {
+            Button { model.saveRule(delete: true) } label: {
                 Text("Delete rule").frame(maxWidth: .infinity, minHeight: 38)
                     .foregroundStyle(.black).background(Color.danger, in: RoundedRectangle(cornerRadius: 9))
             }.disabled(model.pending)

@@ -329,9 +329,22 @@ Hover over a pinned route to preview its destination.
 
 Choose **Settings → Traffic mode → All traffic** to enable per-app
 routing. Click **Add rule** to choose a service, app, command or IP.
-Choose **Direct** or a specific server to save. Click a rule to change its
-destination, inspect its service domains or confirm **Delete rule**.
-Deleting a rule returns its traffic to the normal routing policy.
+Choose **Destination**, select **Direct** or a server, then save. Click an
+existing rule to edit its name, group, match or destination. **Match**
+opens the same picker used to create rules. **Domains** lists the hosts
+in a service preset. Back out of the editor to discard changes. Confirming
+**Delete rule** returns its traffic to the normal routing policy.
+
+Type a group name or choose one with the folder button. Leave it empty
+to move the rule out of a group. Click a group heading to collapse it.
+Its **…** menu lets you rename the group, ungroup its rules, or apply a
+destination to every member after reviewing the list. This is a one-time
+change. Adding another rule to a group keeps its own destination.
+
+Atlas stores optional names and groups in `panel-rules.json` in the
+configuration directory. Organizing rules leaves routing priority and
+the service configuration unchanged. Back up this file alongside
+`app-routes.json` to preserve the layout.
 
 #### Linux and legacy Mac panel
 
@@ -376,8 +389,9 @@ network address. Follow default still respects your manual rules. If a
 pinned server disappears or its name becomes ambiguous, matching
 connections are blocked until the assignment can be resolved again.
 
-Choose **Add rule** (legacy **+ Add**) and select a tab. Picking Direct or a server saves
-the route immediately.
+Choose **Add rule** (legacy **+ Add**) and select a tab. Atlas lets you
+review the rule before saving. The legacy panel saves when you choose
+Direct or a server.
 
 - **Apps** searches installed desktop applications. Pick a result by name
   or use **Enter a process name or path** for a command-line tool. macOS

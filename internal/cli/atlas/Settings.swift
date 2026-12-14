@@ -5,33 +5,49 @@ extension AtlasView {
     func option(_ title: String, _ icon: String, _ detail: String = "", action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Label(title, systemImage: icon)
+                Image(systemName: icon).frame(width: 19).foregroundStyle(Color.muted)
+                Text(title).fixedSize()
                 Spacer()
-                Text(detail).font(.callout).foregroundStyle(Color.muted).lineLimit(1)
+                Text(detail).font(.callout).foregroundStyle(Color.muted).lineLimit(2)
+                    .multilineTextAlignment(.trailing).truncationMode(.middle).help(detail)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.muted)
             }
         }.buttonStyle(Row())
     }
 
+    func settingSwitch(_ name: String, _ symbol: String, _ action: String, _ value: Bool,
+                       hint: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).frame(width: 19).foregroundStyle(Color.muted)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                if let hint {
+                    Text(hint).font(.caption).foregroundStyle(Color.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 4)
+            Toggle(name, isOn: Binding(get: { value }, set: { model.change(action, ["Enabled": $0]) }))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
+    }
+
     func settings(_ s: Snapshot) -> some View {
         VStack(spacing: 0) {
-            option("Traffic mode", "globe", s.Tun ? "All traffic" : "Proxy only") { model.show(.mode) }
-            Toggle(isOn: Binding(get: { s.Auto }, set: { model.change("auto", ["Enabled": $0]) })) {
-                VStack(alignment: .leading) {
-                    Label("Auto-switch", systemImage: "arrow.left.arrow.right")
-                    Text("Switch servers if the current one stalls.").font(.caption).foregroundStyle(Color.muted)
-                }
-            }.padding(8).disabled(s.Current.Name.isEmpty)
+            option("Traffic mode", "globe", s.Tun ? "All traffic" : "Proxy only") { model.show(.mode) }.disabled(s.Busy || s.Foreground)
+            settingSwitch("Auto-switch", "arrow.left.arrow.right", "auto", s.Auto,
+                          hint: "Switch if the server stalls.")
+                .disabled(s.Current.Name.isEmpty || s.Busy)
             Divider().padding(.vertical, 6)
-            Toggle(isOn: Binding(get: { s.Login }, set: { model.change("login", ["Enabled": $0]) })) {
-                Label("Start tray at login", systemImage: "power")
-            }.padding(8)
+            settingSwitch("Start tray at login", "power", "login", s.Login)
             option("Files and logs", "folder") { model.show(.files) }
             if s.Outdated && !s.Foreground {
-                option("Update service", "arrow.clockwise", "Restart") { model.change("restart") }
+                option("Update service", "arrow.clockwise", "Restart") { model.change("restart") }.disabled(s.Busy)
             }
             if let latest = model.update, !latest.isEmpty {
-                option("Install update", "arrow.down.circle", latest) { model.change("update") }
+                option("Install update", "arrow.down.circle", latest) { model.change("update") }.disabled(s.Busy)
             } else {
                 option(model.update == nil ? "Check for updates" : "Up to date", "arrow.clockwise") {
                     model.checkUpdate()
@@ -56,9 +72,13 @@ extension AtlasView {
                 }
             }
             if model.pending || s.Busy {
-                Text(s.Busy ? s.Status : "Working…").foregroundStyle(Color.muted)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini).frame(width: 19)
+                    Text(s.Busy ? s.Status : "Working…").font(.caption).foregroundStyle(Color.muted)
+                    Spacer()
+                }.padding(8)
             }
-        }.toggleStyle(.switch).controlSize(.small).disabled(model.pending || s.Busy)
+        }.disabled(model.pending)
     }
 
     func modes(_ s: Snapshot) -> some View {
