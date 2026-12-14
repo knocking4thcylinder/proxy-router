@@ -4,4 +4,3 @@
 # Local runtime captures
 *.log
 /log.txt
-/internal/cli/atlas/libAtlas.a

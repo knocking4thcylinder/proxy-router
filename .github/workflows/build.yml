@@ -90,11 +90,7 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
         run: |
           mkdir -p dist
-          build=(go build)
-          if [[ "$GOOS" == darwin ]]; then
-            build=(./build-macos.sh)
-          fi
-          "${build[@]}" \
+          go build \
             -trimpath \
             -buildvcs=false \
             -ldflags "-s -w -X github.com/knocking4thcylinder/proxy-router/internal/cli.Version=${VERSION} -X github.com/knocking4thcylinder/proxy-router/internal/cli.Channel=${CHANNEL}" \

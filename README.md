@@ -30,8 +30,8 @@ protocol Xray supports works, not just the links above.
 ## Install
 
 The tray and the control panel are built by default when cgo is available
-(Linux and macOS). On Linux, install a C compiler and the OpenGL / Wayland
-(or X11) development headers.
+(Linux and macOS). They need a C compiler and the OpenGL / Wayland (or X11)
+development headers.
 
 Debian / Ubuntu:
 
@@ -48,15 +48,7 @@ sudo pacman -S --needed base-devel pkgconf mesa wayland libx11 \
   libxcursor libxi libxrandr libxinerama libxxf86vm
 ```
 
-For the native Atlas panel on macOS 13 or later, build from the repository
-with Xcode command line tools installed. The release build uses the same
-script to link SwiftUI into the executable.
-
-```sh
-./build-macos.sh -o proxy-router .
-```
-
-For Linux or the legacy cross-platform panel on Mac, use Go directly.
+Then:
 
 ```sh
 go install github.com/knocking4thcylinder/proxy-router@latest
@@ -315,26 +307,6 @@ status cannot be read. Hover over it to see the status and server.
 
 ### Control panel
 
-#### Atlas on macOS
-
-Click the menu bar icon to open Atlas. The large logo starts or stops
-the service. Click **Default server** to change where unmatched traffic
-goes. Search by name, country or subscription, star a server to save it,
-or use the waveform button to measure latency. **Fastest available**
-selects across all subscriptions and enables automatic failover.
-
-The dotted map uses recognized city names and flags in server labels.
-It is an illustration. It does not measure the exit location.
-Hover over a pinned route to preview its destination.
-
-Choose **Settings → Traffic mode → All traffic** to enable per-app
-routing. Click **Add rule** to choose a service, app, command or IP.
-Choose **Direct** or a specific server to save. Click a rule to change its
-destination, inspect its service domains or confirm **Delete rule**.
-Deleting a rule returns its traffic to the normal routing policy.
-
-#### Linux and legacy Mac panel
-
 Open the panel from the tray. The round button connects or disconnects.
 Use **Proxy** or **All traffic** to change mode. The settings button opens
 auto-switch controls, proxy addresses, login autostart, configuration files
@@ -360,13 +332,13 @@ affect the initial pick. Expanding a country only reveals its servers.
 ### App routing
 
 To use Gemini and YouTube through different servers at the same time,
-choose **All traffic** and use **Add rule** in Atlas or **App routing** in the legacy panel.
+choose **All traffic** in the control panel and open **App routing**.
 Pick a server for **Gemini**, then pick another for **YouTube**. Connect
 once. Both services can run in the same browser. Other connections use
 your existing rules and default. You can change the default server or
 use auto-switch without changing either assignment.
 
-The legacy panel lists assigned routes first. To delete a rule there, click the trash
+The panel lists assigned routes first. To delete a rule, click the trash
 icon on its row and confirm **Delete**. Other assignments stay in place.
 A suggested service may still appear under **Using default**.
 Select a row to choose an exact
@@ -376,7 +348,7 @@ network address. Follow default still respects your manual rules. If a
 pinned server disappears or its name becomes ambiguous, matching
 connections are blocked until the assignment can be resolved again.
 
-Choose **Add rule** (legacy **+ Add**) and select a tab. Picking Direct or a server saves
+Choose **+ Add** and select a tab. Picking Direct or a server saves
 the route immediately.
 
 - **Apps** searches installed desktop applications. Pick a result by name
