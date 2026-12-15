@@ -137,6 +137,44 @@ func TestTrayAutostartEntry(t *testing.T) {
 	}
 }
 
+func TestTrayAutostartSyncsExistingEntry(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	path := trayAutostartPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// An old login entry runs the detached tray, which refuses to start
+	// when the desktop's tray host is not up yet.
+	old := "[Desktop Entry]\nType=Application\nName=proxy-router\nExec=\"/old/proxy-router\" --dir \"/old/config\" tray\nTerminal=false\n"
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exe, dir := "/opt/new/proxy-router", "/home/u/.config/proxy-router"
+	syncTrayAutostart(exe, dir)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var execLine string
+	for _, l := range strings.Split(string(data), "\n") {
+		if v, ok := strings.CutPrefix(l, "Exec="); ok {
+			execLine = v
+		}
+	}
+	got := parseExec(t, execLine)
+	if want := []string{exe, "--dir", dir, "tray", "--foreground"}; strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("Exec reads back as %q", got)
+	}
+	if err := setTrayAutostart(false, exe, dir); err != nil {
+		t.Fatal(err)
+	}
+	syncTrayAutostart(exe, dir)
+	if statOK(path) {
+		t.Fatal("sync recreated a disabled login entry")
+	}
+}
+
 // pkexec runs the selected binary with the action as it was requested,
 // including when the installed copy predates sudoers support.
 func TestElevated(t *testing.T) {

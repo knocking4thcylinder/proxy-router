@@ -136,22 +136,13 @@ func trayAutostartEnabled() bool {
 	return err == nil
 }
 
-// setTrayAutostart writes or removes a LaunchAgent; launchd loads it at the
-// next login (loading it now would start a second tray).
-func setTrayAutostart(on bool, exe, dir string) error {
-	path := trayAutostartPath()
-	if !on {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
-	}
+func trayAutostartEntry(exe, dir string) ([]byte, error) {
 	esc := func(v string) string {
 		var b bytes.Buffer
 		_ = xml.EscapeText(&b, []byte(v))
 		return b.String()
 	}
-	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+	return []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -173,9 +164,53 @@ func setTrayAutostart(on bool, exe, dir string) error {
 	<string>Interactive</string>
 </dict>
 </plist>
-`, esc(trayLabel), esc(exe), esc(dir))
+`, esc(trayLabel), esc(exe), esc(dir))), nil
+}
+
+// setTrayAutostart writes or removes a LaunchAgent; launchd loads it at the
+// next login (loading it now would start a second tray).
+func setTrayAutostart(on bool, exe, dir string) error {
+	path := trayAutostartPath()
+	if !on {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	plist, err := trayAutostartEntry(exe, dir)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(path, []byte(plist), 0o644)
+	return config.WriteFileAtomic(path, plist, 0o644)
+}
+
+// syncTrayAutostart updates an existing login entry to run this build and
+// config directory. Entries written by older builds, or before the binary
+// or config moved, otherwise fail silently at login.
+func syncTrayAutostart(exe, dir string) {
+	path := trayAutostartPath()
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	entry, err := trayAutostartEntry(exe, dir)
+	if err != nil || string(old) == string(entry) {
+		return
+	}
+	_ = setTrayAutostart(true, exe, dir)
+}
+
+// trayAttachedToTerminal reports whether --foreground was run from a
+// terminal. A login item has no terminal and its outputs may be a pipe
+// that closes, where writing would kill the process with SIGPIPE.
+func trayAttachedToTerminal() bool {
+	for _, f := range []*os.File{os.Stdin, os.Stdout, os.Stderr} {
+		if _, err := unix.IoctlGetTermios(int(f.Fd()), unix.TIOCGETA); err == nil {
+			return true
+		}
+	}
+	return false
 }
