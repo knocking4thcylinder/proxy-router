@@ -46,7 +46,14 @@ const tunDNSScript = "d.init\n" +
 	"set " + tunDNSKey + "\n"
 
 func syncSupplementalDNS() error {
-	return syncSupplementalDNSFor(false)
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
+	resolvers, err := output("scutil", "--dns")
+	if err != nil {
+		return fmt.Errorf("checking macOS resolvers: %w", err)
+	}
+	_, global := magicDNSState(resolvers)
+	return syncSupplementalDNSFor(global)
 }
 
 // syncSupplementalDNSFor keeps the TUN resolver out of the way when
@@ -59,8 +66,11 @@ func syncSupplementalDNSFor(tailscaleDefault bool) error {
 		if err != nil {
 			return err
 		}
-		if _, ok := parseScutil(out); !ok {
+		if strings.Contains(out, "No such key") || strings.TrimSpace(out) == "" {
 			return nil
+		}
+		if _, ok := parseScutil(out); !ok {
+			return fmt.Errorf("reading TUN resolver: unexpected scutil output: %s", strings.TrimSpace(out))
 		}
 		out, err = scutil("remove " + tunDNSKey + "\n")
 		if err != nil {
@@ -101,23 +111,26 @@ func hasMagicDNS(resolvers string) bool {
 // Network Extension may omit if_index; its Supplemental flag still identifies
 // the resolver as a VPN-provided entry.
 func magicDNSState(resolvers string) (active, global bool) {
-	var magic, tunnel, scoped, supplemental bool
+	var magic, tunnel, scoped, catchall, supplemental bool
 	flush := func() {
 		if !magic || (!tunnel && !supplemental) {
 			return
 		}
 		active = true
-		if !scoped {
+		if catchall || !scoped {
 			global = true
 		}
 	}
 	for _, line := range strings.Split(resolvers, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "DNS configuration (for scoped queries)") {
+			break
+		}
 		key, value, _ := strings.Cut(line, ":")
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		switch {
 		case strings.HasPrefix(key, "resolver #"):
 			flush()
-			magic, tunnel, scoped, supplemental = false, false, false, false
+			magic, tunnel, scoped, catchall, supplemental = false, false, false, false, false
 		case strings.HasPrefix(key, "nameserver["):
 			if value == "100.100.100.100" || value == "fd7a:115c:a1e0::53" {
 				magic = true
@@ -125,8 +138,15 @@ func magicDNSState(resolvers string) (active, global bool) {
 		case key == "if_index":
 			tunnel = strings.Contains(value, "(utun")
 		case key == "domain":
-			scoped = value != "" && value != "."
+			if value == "" || value == "." {
+				catchall = true
+			} else {
+				scoped = true
+			}
 		case key == "flags":
+			if strings.Contains(value, "Scoped") {
+				scoped = true
+			}
 			supplemental = strings.Contains(value, "Supplemental")
 		}
 	}

@@ -23,6 +23,8 @@ func TestSyncSupplementalDNS(t *testing.T) {
 			wrote := false
 			fakeTools(t, func(cmd string) (string, error) {
 				switch cmd {
+				case "scutil --dns":
+					return "", nil
 				case "scutil <<show " + tunDNSKey + "\n":
 					return tc.current, nil
 				case "scutil <<" + tunDNSScript:
@@ -54,6 +56,28 @@ func TestMagicDNSState(t *testing.T) {
 			name: "scoped tunnel resolver",
 			resolvers: "resolver #1\n nameserver[0] : fd7a:115c:a1e0::53\n" +
 				" flags : Supplemental\n if_index : 33 (utun10)\n domain : tail123.ts.net.\n",
+			active: true, global: false,
+		},
+		{
+			name: "network-extension global resolver",
+			resolvers: "resolver #1\n nameserver[0] : 100.100.100.100\n" +
+				" flags : Supplemental, Request A records\n",
+			active: true, global: true,
+		},
+		{
+			name: "explicit catch-all domain",
+			resolvers: "resolver #1\n nameserver[0] : 100.100.100.100\n" +
+				" if_index : 33 (utun10)\n domain : .\n",
+			active: true, global: true,
+		},
+		{
+			name: "scoped query section is ignored",
+			resolvers: "DNS configuration\nresolver #1\n" +
+				" nameserver[0] : 100.100.100.100\n if_index : 33 (utun10)\n" +
+				" domain : tail123.ts.net.\n" +
+				"DNS configuration (for scoped queries)\nresolver #2\n" +
+				" nameserver[0] : 100.100.100.100\n if_index : 33 (utun10)\n" +
+				" flags : Scoped, Request A records\n",
 			active: true, global: false,
 		},
 		{

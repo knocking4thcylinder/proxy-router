@@ -300,6 +300,8 @@ func syncDNS() error {
 // syncPrimaryDNS points the primary service's DNS at DNSServer, following changes
 // of the primary service. With MagicDNS, leave the physical service untouched.
 func syncPrimaryDNS() error {
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
 	resolvers, err := output("scutil", "--dns")
 	if err != nil {
 		return fmt.Errorf("checking macOS resolvers: %w", err)
