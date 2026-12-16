@@ -870,10 +870,11 @@ System DNS is pointed into the TUN, where proxy-router answers it:
 - **macOS:** proxy-router registers a catch-all resolver for public names in
   the dynamic store. More specific zones keep their own resolvers and search
   domains. It also sets the primary service's DNS unless Tailscale MagicDNS
-  is active on a tunnel. Tailscale uses the physical service's DNS servers
-  as upstreams and cannot reach the TUN resolver over Wi-Fi or Ethernet.
-  On exit, proxy-router removes its resolver and restores any DNS settings
-  it changed.
+  is active. When Tailscale owns the global resolver, proxy-router leaves that
+  resolver in place instead of competing with it. Tailscale uses the physical
+  service's DNS servers as upstreams and cannot reach the TUN resolver over
+  Wi-Fi or Ethernet. On exit, proxy-router removes its resolver and restores
+  any DNS settings it changed.
 
 The resolver address is `198.18.0.53`, which only exists inside the TUN.
 

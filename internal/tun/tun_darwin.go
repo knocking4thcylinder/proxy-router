@@ -287,43 +287,32 @@ func readBackup() (dnsBackup, bool) {
 }
 
 func syncDNS() error {
-	return errors.Join(syncSupplementalDNS(), syncPrimaryDNS())
-}
-
-// Tailscale reads the physical service's DNS servers as its upstreams
-// and contacts them on that interface, where DNSServer is unreachable.
-// Look for MagicDNS on a tunnel, not a manually configured Wi-Fi entry.
-func hasMagicDNS(resolvers string) bool {
-	var magic, tunnel bool
-	for _, line := range strings.Split(resolvers, "\n") {
-		key, value, _ := strings.Cut(line, ":")
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-		switch {
-		case strings.HasPrefix(key, "resolver #"):
-			magic, tunnel = false, false
-		case strings.HasPrefix(key, "nameserver["):
-			if value == "100.100.100.100" || value == "fd7a:115c:a1e0::53" {
-				magic = true
-			}
-		case key == "if_index":
-			tunnel = strings.Contains(value, "(utun")
-		}
-		if magic && tunnel {
-			return true
-		}
-	}
-	return false
-}
-
-// syncPrimaryDNS points the primary service's DNS at DNSServer, following changes
-// of the primary service. With MagicDNS, use only the supplemental resolver.
-func syncPrimaryDNS() error {
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
 	resolvers, err := output("scutil", "--dns")
 	if err != nil {
 		return fmt.Errorf("checking macOS resolvers: %w", err)
 	}
+	magic, global := magicDNSState(resolvers)
+	return errors.Join(syncSupplementalDNSFor(global), syncPrimaryDNSState(magic))
+}
+
+// syncPrimaryDNS points the primary service's DNS at DNSServer, following changes
+// of the primary service. With MagicDNS, leave the physical service untouched.
+func syncPrimaryDNS() error {
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
+	resolvers, err := output("scutil", "--dns")
+	if err != nil {
+		return fmt.Errorf("checking macOS resolvers: %w", err)
+	}
+	magic, _ := magicDNSState(resolvers)
+	return syncPrimaryDNSState(magic)
+}
+
+func syncPrimaryDNSState(magic bool) error {
 	primary := ""
-	if !hasMagicDNS(resolvers) {
+	if !magic {
 		primary = primaryService()
 	}
 	b, saved := readBackup()
@@ -345,11 +334,13 @@ func syncPrimaryDNS() error {
 	if _, err := scutil(backupScript(dnsBackup{Service: primary, HadKey: hadKey, Servers: cur["ServerAddresses"]})); err != nil {
 		return err
 	}
-	_, err = scutil(applyDNSScript(primary))
+	_, err := scutil(applyDNSScript(primary))
 	return err
 }
 
 func restoreDNS() {
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
 	if out, err := scutil("remove " + tunDNSKey + "\n"); err != nil {
 		warn("can't remove the TUN resolver: %v", err)
 	} else if msg := strings.TrimSpace(out); msg != "" && !strings.Contains(msg, "No such key") {
