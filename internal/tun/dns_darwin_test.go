@@ -20,7 +20,7 @@ func TestMagicDNSResolver(t *testing.T) {
 }
 
 func TestMagicDNSTransitions(t *testing.T) {
-	const magic = "resolver #1\n nameserver[0] : 100.100.100.100\n if_index : 33 (utun10)\n"
+	const magic = "resolver #1\n nameserver[0] : 100.100.100.100\n if_index : 33 (utun10)\n domain : tail123.ts.net.\n"
 	const primary = "<dictionary> {\n PrimaryService : WIFI\n}\n"
 	const backup = "<dictionary> {\n Service : WIFI\n HadKey : 0\n}\n"
 	b := dnsBackup{Service: "WIFI"}

@@ -8,15 +8,15 @@ import (
 )
 
 func TestSyncSupplementalDNS(t *testing.T) {
-	shown := "<dictionary> {\n  ServerAddresses : <array> {\n    0 : 198.18.0.53\n  }\n  SupplementalMatchDomains : <array> {\n    0 : \n  }\n  SupplementalMatchOrders : <array> {\n    0 : 1\n  }\n}\n"
+	shown := "<dictionary> {\n  ServerAddresses : <array> {\n    0 : 198.18.0.53\n  }\n  SupplementalMatchDomains : <array> {\n    0 : \n  }\n  SupplementalMatchOrders : <array> {\n    0 : 150000\n  }\n}\n"
 	for _, tc := range []struct {
 		name, current string
 		wantWrite     bool
 	}{
 		{"missing", "  No such key\n", true},
 		{"current", shown, false},
-		{"wrong match order", strings.Replace(shown, "0 : 1\n", "0 : 200000\n", 1), true},
-		{"ignored service order", strings.Replace(shown, "SupplementalMatchOrders : <array> {\n    0 : 1\n  }", "SearchOrder : 1", 1), true},
+		{"wrong match order", strings.Replace(shown, "0 : 150000\n", "0 : 1\n", 1), true},
+		{"ignored service order", strings.Replace(shown, "SupplementalMatchOrders : <array> {\n    0 : 150000\n  }", "SearchOrder : 1", 1), true},
 		{"domain restricted", strings.Replace(shown, "0 : \n", "0 : example.com\n", 1), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -25,7 +25,7 @@ func TestSyncSupplementalDNS(t *testing.T) {
 				switch cmd {
 				case "scutil <<show " + tunDNSKey + "\n":
 					return tc.current, nil
-				case "scutil <<d.init\nd.add ServerAddresses * 198.18.0.53\nd.add SupplementalMatchDomains * \"\"\nd.add SupplementalMatchOrders * # 1\nset " + tunDNSKey + "\n":
+				case "scutil <<" + tunDNSScript:
 					wrote = true
 					return "", nil
 				default:
@@ -36,6 +36,82 @@ func TestSyncSupplementalDNS(t *testing.T) {
 				t.Fatalf("write=%v, err=%v", wrote, err)
 			}
 		})
+	}
+}
+
+func TestMagicDNSState(t *testing.T) {
+	for _, tc := range []struct {
+		name, resolvers string
+		active, global  bool
+	}{
+		{
+			name: "global tunnel resolver",
+			resolvers: "resolver #1\n nameserver[0] : 100.100.100.100\n" +
+				" flags : Supplemental, Request A records\n if_index : 33 (utun10)\n",
+			active: true, global: true,
+		},
+		{
+			name: "scoped tunnel resolver",
+			resolvers: "resolver #1\n nameserver[0] : fd7a:115c:a1e0::53\n" +
+				" flags : Supplemental\n if_index : 33 (utun10)\n domain : tail123.ts.net.\n",
+			active: true, global: false,
+		},
+		{
+			name:      "manual physical resolver",
+			resolvers: "resolver #1\n nameserver[0] : 100.100.100.100\n if_index : 4 (en0)\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			active, global := magicDNSState(tc.resolvers)
+			if active != tc.active || global != tc.global {
+				t.Fatalf("state = (%v, %v), want (%v, %v)", active, global, tc.active, tc.global)
+			}
+		})
+	}
+}
+
+func TestSupplementalDNSYieldsToGlobalMagicDNS(t *testing.T) {
+	var removed bool
+	fakeTools(t, func(cmd string) (string, error) {
+		if cmd == "scutil <<show "+tunDNSKey+"\n" {
+			return "<dictionary> {\n ServerAddresses : <array> {\n  0 : 198.18.0.53\n }\n}\n", nil
+		}
+		if cmd == "scutil <<remove "+tunDNSKey+"\n" {
+			removed = true
+			return "", nil
+		}
+		return "", errors.New("unexpected command: " + cmd)
+	})
+	if err := syncSupplementalDNSFor(true); err != nil {
+		t.Fatal(err)
+	}
+	if !removed {
+		t.Fatal("global MagicDNS must remove the competing catch-all")
+	}
+}
+
+func TestSupplementalDNSAlreadyAbsentDoesNotChurn(t *testing.T) {
+	var removed bool
+	fakeTools(t, func(cmd string) (string, error) {
+		if cmd == "scutil <<show "+tunDNSKey+"\n" {
+			return "No such key\n", nil
+		}
+		if strings.HasPrefix(cmd, "scutil <<remove "+tunDNSKey) {
+			removed = true
+		}
+		return "", nil
+	})
+	if err := syncSupplementalDNSFor(true); err != nil {
+		t.Fatal(err)
+	}
+	if removed {
+		t.Fatal("must not remove an already absent resolver")
+	}
+}
+
+func TestTUNDNSOrderLeavesGlobalMagicDNSFirst(t *testing.T) {
+	if !(100000 < tunDNSOrder && tunDNSOrder < 200000) {
+		t.Fatalf("tun DNS order = %d, want between Tailscale and the network resolver", tunDNSOrder)
 	}
 }
 

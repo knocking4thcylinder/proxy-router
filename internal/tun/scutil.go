@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // macOS DNS goes through the dynamic store (scutil). Up overrides the DNS
@@ -18,8 +19,18 @@ import (
 const dnsBackupKey = "State:/Network/io.github.knocking4thcylinder.proxy-router/DNS"
 
 // This DNS-only service is ours. Unlike the primary service, it can compete
-// with VPNs that register their own supplemental default resolver.
+// with VPNs that register their own supplemental default resolver. When
+// Tailscale owns that default, syncSupplementalDNSFor removes our entry so
+// the two catch-alls never compete.
 const tunDNSKey = "State:/Network/Service/io.github.knocking4thcylinder.proxy-router/DNS"
+
+// Lower resolver orders win on macOS. Keep a proxy-router catch-all ahead of
+// the ordinary network resolver while leaving Tailscale's global MagicDNS
+// resolver (normally around 100000) in charge when it owns the default.
+const tunDNSOrder = 150000
+const tunDNSOrderText = "150000"
+
+var dnsMu sync.Mutex
 
 func scutil(script string) (string, error) {
 	return runTool(script, "scutil")
@@ -27,14 +38,39 @@ func scutil(script string) (string, error) {
 
 // An empty match domain is a catch-all. configd strips SearchOrder from
 // DNS-only services, but honors a numeric order paired with each match
-// domain. More specific zones (including MagicDNS) still win first.
+// domain. More specific zones (including scoped MagicDNS) still win first.
 const tunDNSScript = "d.init\n" +
 	"d.add ServerAddresses * " + DNSServer + "\n" +
 	"d.add SupplementalMatchDomains * \"\"\n" +
-	"d.add SupplementalMatchOrders * # 1\n" +
+	"d.add SupplementalMatchOrders * # " + tunDNSOrderText + "\n" +
 	"set " + tunDNSKey + "\n"
 
 func syncSupplementalDNS() error {
+	return syncSupplementalDNSFor(false)
+}
+
+// syncSupplementalDNSFor keeps the TUN resolver out of the way when
+// Tailscale owns the global/default resolver. Two competing catch-all
+// supplemental resolvers cause configd to repeatedly re-rank DNS and make
+// Tailscale report that its DNS configuration is being overridden.
+func syncSupplementalDNSFor(tailscaleDefault bool) error {
+	if tailscaleDefault {
+		out, err := scutil("show " + tunDNSKey + "\n")
+		if err != nil {
+			return err
+		}
+		if _, ok := parseScutil(out); !ok {
+			return nil
+		}
+		out, err = scutil("remove " + tunDNSKey + "\n")
+		if err != nil {
+			return err
+		}
+		if msg := strings.TrimSpace(out); msg != "" && !strings.Contains(msg, "No such key") {
+			return fmt.Errorf("removing TUN resolver: %s", msg)
+		}
+		return nil
+	}
 	out, err := scutil("show " + tunDNSKey + "\n")
 	if err != nil {
 		return err
@@ -42,7 +78,7 @@ func syncSupplementalDNS() error {
 	d, _ := parseScutil(out)
 	if slices.Equal(d["ServerAddresses"], []string{DNSServer}) &&
 		slices.Equal(d["SupplementalMatchDomains"], []string{""}) &&
-		slices.Equal(d["SupplementalMatchOrders"], []string{"1"}) {
+		slices.Equal(d["SupplementalMatchOrders"], []string{tunDNSOrderText}) {
 		return nil
 	}
 	out, err = scutil(tunDNSScript)
@@ -51,6 +87,51 @@ func syncSupplementalDNS() error {
 		return fmt.Errorf("setting TUN resolver: %s", strings.TrimSpace(out))
 	}
 	return err
+}
+
+// hasMagicDNS reports whether a Tailscale resolver is active.
+func hasMagicDNS(resolvers string) bool {
+	active, _ := magicDNSState(resolvers)
+	return active
+}
+
+// magicDNSState reports whether a Tailscale resolver is active and whether it
+// is the global/default resolver. A resolver with an explicit domain is
+// scoped, so proxy-router's public catch-all can coexist with it. Tailscale's
+// Network Extension may omit if_index; its Supplemental flag still identifies
+// the resolver as a VPN-provided entry.
+func magicDNSState(resolvers string) (active, global bool) {
+	var magic, tunnel, scoped, supplemental bool
+	flush := func() {
+		if !magic || (!tunnel && !supplemental) {
+			return
+		}
+		active = true
+		if !scoped {
+			global = true
+		}
+	}
+	for _, line := range strings.Split(resolvers, "\n") {
+		key, value, _ := strings.Cut(line, ":")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		switch {
+		case strings.HasPrefix(key, "resolver #"):
+			flush()
+			magic, tunnel, scoped, supplemental = false, false, false, false
+		case strings.HasPrefix(key, "nameserver["):
+			if value == "100.100.100.100" || value == "fd7a:115c:a1e0::53" {
+				magic = true
+			}
+		case key == "if_index":
+			tunnel = strings.Contains(value, "(utun")
+		case key == "domain":
+			scoped = value != "" && value != "."
+		case key == "flags":
+			supplemental = strings.Contains(value, "Supplemental")
+		}
+	}
+	flush()
+	return active, global
 }
 
 var serviceID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
