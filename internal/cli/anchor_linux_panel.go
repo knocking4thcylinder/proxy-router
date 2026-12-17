@@ -3,12 +3,16 @@
 package cli
 
 import (
+	"context"
 	"math"
 	"os"
+	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
 	"github.com/go-gl/glfw/v3.4/glfw"
+	"github.com/godbus/dbus/v5"
 )
 
 const (
@@ -25,9 +29,58 @@ const (
 // a Wayland window cannot be moved by the application, so the panel could
 // not anchor to the tray icon. Systems without XWayland keep the default.
 func preparePanelProcess() {
-	if os.Getenv("DISPLAY") != "" {
+	if display := os.Getenv("DISPLAY"); display != "" {
+		restorePanelXAuthority(display)
 		_ = os.Setenv("FYNE_PLATFORM", "x11")
 	}
+}
+
+// A tray that survives a Plasma logout can still receive clicks on the user
+// bus, but KWin replaces its Xauthority file at the next login. Repair only
+// a missing file in the panel child, before GLFW opens the display.
+func restorePanelXAuthority(display string) {
+	old := os.Getenv("XAUTHORITY")
+	if old == "" {
+		return
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		return
+	}
+	conn, err := dbus.SessionBus()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	manager := conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1")
+	var env []string
+	if err := manager.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0,
+		"org.freedesktop.systemd1.Manager", "Environment").Store(&env); err != nil {
+		return
+	}
+	if path := panelXAuthority(display, env); path != "" {
+		_ = os.Setenv("XAUTHORITY", path)
+	}
+}
+
+// Only use the session's authority file for the display it belongs to.
+func panelXAuthority(display string, env []string) string {
+	var current, path string
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		switch key {
+		case "DISPLAY":
+			current = value
+		case "XAUTHORITY":
+			path = value
+		}
+	}
+	if current == display && path != "" {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return ""
 }
 
 // stylePanelWindow is a no-op: the panel is a Fyne splash window, which has
