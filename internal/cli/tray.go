@@ -66,6 +66,26 @@ menu. --foreground keeps it attached to the terminal instead.`,
 			if err != nil {
 				return err
 			}
+			if foreground && !trayAttachedToTerminal() {
+				// The login item runs with --foreground, without a
+				// terminal. Keep its log in tray.log instead of a
+				// session pipe, whose closing would kill the tray
+				// with SIGPIPE on the first message.
+				if err := os.MkdirAll(dir, 0o700); err == nil {
+					_ = redirectOutput(filepath.Join(dir, "tray.log"))
+				}
+			}
+			exe, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			if exe, err = filepath.EvalSymlinks(exe); err != nil {
+				return err
+			}
+			// Repair an existing login entry before checking anything
+			// that may fail at login (for example, a tray host that
+			// hasn't started yet), so the next login works.
+			syncTrayAutostart(exe, dir)
 			if !foreground {
 				// At login the tray host may not be up yet; the
 				// login item uses --foreground.
@@ -74,13 +94,6 @@ menu. --foreground keeps it attached to the terminal instead.`,
 				}
 			}
 			if err := ensureFiles(dir, false); err != nil {
-				return err
-			}
-			exe, err := os.Executable()
-			if err != nil {
-				return err
-			}
-			if exe, err = filepath.EvalSymlinks(exe); err != nil {
 				return err
 			}
 			var ready *os.File

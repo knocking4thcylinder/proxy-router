@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
+	"golang.org/x/sys/unix"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/safetext"
@@ -182,6 +183,25 @@ func trayAutostartEnabled() bool {
 	return err == nil
 }
 
+func trayAutostartEntry(exe, dir string) ([]byte, error) {
+	qexe, err := desktopExecArg(exe)
+	if err != nil {
+		return nil, err
+	}
+	qdir, err := desktopExecArg(dir)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(fmt.Sprintf(`[Desktop Entry]
+Type=Application
+Name=proxy-router
+Comment=Tray icon for proxy-router
+Exec=%s --dir %s tray --foreground
+Terminal=false
+X-GNOME-Autostart-enabled=true
+`, qexe, qdir)), nil
+}
+
 func setTrayAutostart(on bool, exe, dir string) error {
 	path := trayAutostartPath()
 	if !on {
@@ -190,26 +210,43 @@ func setTrayAutostart(on bool, exe, dir string) error {
 		}
 		return nil
 	}
-	qexe, err := desktopExecArg(exe)
+	entry, err := trayAutostartEntry(exe, dir)
 	if err != nil {
 		return err
 	}
-	qdir, err := desktopExecArg(dir)
-	if err != nil {
-		return err
-	}
-	entry := fmt.Sprintf(`[Desktop Entry]
-Type=Application
-Name=proxy-router
-Comment=Tray icon for proxy-router
-Exec=%s --dir %s tray --foreground
-Terminal=false
-X-GNOME-Autostart-enabled=true
-`, qexe, qdir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(path, []byte(entry), 0o644)
+	return config.WriteFileAtomic(path, entry, 0o644)
+}
+
+// syncTrayAutostart updates an existing login entry to run this build, this
+// config directory and the current login flags. Entries written by older
+// builds, or before the binary or config moved, otherwise fail silently at
+// login while still showing "Start Tray at Login" as enabled.
+func syncTrayAutostart(exe, dir string) {
+	path := trayAutostartPath()
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	entry, err := trayAutostartEntry(exe, dir)
+	if err != nil || string(old) == string(entry) {
+		return
+	}
+	_ = setTrayAutostart(true, exe, dir)
+}
+
+// trayAttachedToTerminal reports whether --foreground was run from a
+// terminal. A login item has no terminal and its outputs may be a pipe
+// that closes, where writing would kill the process with SIGPIPE.
+func trayAttachedToTerminal() bool {
+	for _, f := range []*os.File{os.Stdin, os.Stdout, os.Stderr} {
+		if _, err := unix.IoctlGetTermios(int(f.Fd()), unix.TCGETS); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // desktopExecArg quotes one argument for a desktop entry's Exec key: in
