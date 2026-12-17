@@ -711,8 +711,14 @@ func (p *panel) refresh() {
 		obj = p.home(m, st, live)
 	}
 	p.win.SetContent(obj)
+	oldHeight := p.height
 	p.height = obj.MinSize().Height
-	p.win.Resize(fyne.NewSize(panelWidth, p.height))
+	// Result polling can rebuild the page without changing its dimensions.
+	// Avoid issuing a native resize in that case, since GLFW/AppKit may
+	// briefly redraw the popover while the user is interacting with it.
+	if oldHeight != p.height {
+		p.win.Resize(fyne.NewSize(panelWidth, p.height))
+	}
 	if p.picker != nil {
 		p.win.Canvas().Focus(p.picker.search)
 	} else if p.desktopSearch != nil {
