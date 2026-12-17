@@ -70,6 +70,9 @@ struct AtlasView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             if height > 0 { resize(height) }
         }
+        // Measure the page above, then pin it to the tray while the window
+        // still has the previous page's height.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .onExitCommand { if model.page == .home { dismiss() } else { model.back() } }
         .onChange(of: model.page) { _ in searching = [.servers, .add, .match, .route, .groupRoute].contains(model.page) }
     }

@@ -275,7 +275,8 @@ private final class Controller: NSObject, NSWindowDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
         let host = NSHostingView(rootView: AtlasView(model: model, resize: { [weak self] height in
-            DispatchQueue.main.async { self?.place(height) }
+            // Deferring this lets the new page draw clipped to the old frame.
+            self?.place(height)
         }, dismiss: { [weak self] in self?.hide() }))
         host.sizingOptions = []
         window.contentView = host
@@ -297,9 +298,12 @@ private final class Controller: NSObject, NSWindowDelegate {
         let x = top?.x ?? visible.maxX - 348
         let y = top?.y ?? visible.maxY - 5
         let h = min(ceil(height), visible.height)
-        window.setFrame(NSRect(x: max(visible.minX, min(visible.maxX - 340, x)),
-                               y: max(visible.minY, min(visible.maxY, y) - h),
-                               width: 340, height: h), display: true)
+        let frame = NSRect(x: max(visible.minX, min(visible.maxX - 340, x)),
+                           y: max(visible.minY, min(visible.maxY, y) - h),
+                           width: 340, height: h)
+        guard window.frame != frame else { return }
+        // Let AppKit display the resized host in its normal drawing pass.
+        window.setFrame(frame, display: false, animate: false)
     }
 
     func command(_ action: String, _ point: NSPoint?) {
