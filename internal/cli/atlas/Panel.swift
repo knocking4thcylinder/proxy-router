@@ -21,6 +21,7 @@ struct Rule: Decodable {
 }
 
 struct Snapshot: Decodable {
+    let Default: String
     let Status, Icon, Note, Problem, Revision: String
     let Connected, Foreground, Tun, Busy, Auto, Login, Outdated: Bool
     let Current: Target
