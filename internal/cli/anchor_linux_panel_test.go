@@ -2,7 +2,11 @@
 
 package cli
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestPanelPositionFollowsTrayPanelEdge(t *testing.T) {
 	const (
@@ -43,5 +47,30 @@ func TestPanelPositionUsesClickMonitorOrigin(t *testing.T) {
 	x, y := panelPosition(panelAnchor{2800, 1070}, 340, 400, 1920, 0, 1920, 1080)
 	if x != 2630 || y != 646 {
 		t.Fatalf("second monitor: got %d,%d, want 2630,646", x, y)
+	}
+}
+
+func TestPanelXAuthority(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "xauth_current")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		env  []string
+		want string
+	}{
+		{"current login", []string{"XAUTHORITY=" + path, "DISPLAY=:0"}, path},
+		{"another display", []string{"DISPLAY=:1", "XAUTHORITY=" + path}, ""},
+		{"no display", []string{"XAUTHORITY=" + path}, ""},
+		{"missing file", []string{"DISPLAY=:0", "XAUTHORITY=" + path + ".old"}, ""},
+		{"directory", []string{"DISPLAY=:0", "XAUTHORITY=" + dir}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := panelXAuthority(":0", tt.env); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
