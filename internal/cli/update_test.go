@@ -55,6 +55,92 @@ func TestManualUpdateDowngradeSelection(t *testing.T) {
 	}
 }
 
+func TestManualUpdateMatchingVersion(t *testing.T) {
+	if _, _, ok := update.AssetName(runtime.GOOS, runtime.GOARCH); !ok {
+		t.Skip("no releases for this platform")
+	}
+	oldVersion, oldChannel := Version, Channel
+	t.Cleanup(func() { Version, Channel = oldVersion, oldChannel })
+
+	const (
+		stableVer  = "v0.1.4"
+		nightlyVer = "v0.1.5-nightly.20261219.28.13bdb94"
+	)
+	for _, tt := range []struct {
+		name, currentVer, currentChan string
+		want, channel                 string
+		force, syncServices           bool
+		endpoint, body                string
+		wantError                     string
+	}{
+		{
+			name: "default stable", currentVer: stableVer, currentChan: update.StableChannel,
+			endpoint: "latest", body: fmt.Sprintf(`{"tag_name":%q}`, stableVer),
+		},
+		{
+			name: "stable argument on stable", currentVer: stableVer, currentChan: update.StableChannel,
+			want: "stable", endpoint: "latest", body: fmt.Sprintf(`{"tag_name":%q}`, stableVer),
+		},
+		{
+			name: "stable flag on stable", currentVer: stableVer, currentChan: update.StableChannel,
+			channel: "stable", endpoint: "latest", body: fmt.Sprintf(`{"tag_name":%q}`, stableVer),
+		},
+		{
+			name: "default nightly", currentVer: nightlyVer, currentChan: update.NightlyChannel,
+			endpoint: "tags/nightly", body: fmt.Sprintf(`{"tag_name":"nightly","name":%q}`, nightlyVer),
+		},
+		{
+			name: "nightly argument on nightly", currentVer: nightlyVer, currentChan: update.NightlyChannel,
+			want: "nightly", endpoint: "tags/nightly", body: fmt.Sprintf(`{"tag_name":"nightly","name":%q}`, nightlyVer),
+		},
+		{
+			name: "nightly flag on nightly", currentVer: nightlyVer, currentChan: update.NightlyChannel,
+			channel: "nightly", endpoint: "tags/nightly", body: fmt.Sprintf(`{"tag_name":"nightly","name":%q}`, nightlyVer),
+		},
+		{
+			name: "pinned matching version", currentVer: stableVer, currentChan: update.StableChannel,
+			want: stableVer, endpoint: "tags/" + stableVer, body: fmt.Sprintf(`{"tag_name":%q}`, stableVer),
+		},
+		{
+			name: "channel switch with matching version installs", currentVer: stableVer, currentChan: update.NightlyChannel,
+			want: "stable", endpoint: "latest", body: fmt.Sprintf(`{"tag_name":%q}`, stableVer),
+			wantError: "doesn't include",
+		},
+		{
+			name: "force reinstalls matching version", currentVer: stableVer, currentChan: update.StableChannel,
+			force: true, endpoint: "latest", body: fmt.Sprintf(`{"tag_name":%q}`, stableVer),
+			wantError: "doesn't include",
+		},
+		{
+			name: "sync services proceeds on matching version", currentVer: stableVer, currentChan: update.StableChannel,
+			syncServices: true, endpoint: "latest", body: fmt.Sprintf(`{"tag_name":%q}`, stableVer),
+			wantError: "doesn't include",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			Version, Channel = tt.currentVer, tt.currentChan
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/"+update.Repo+"/releases/"+tt.endpoint {
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprint(w, tt.body)
+			}))
+			defer srv.Close()
+			err := runUpdate(tt.want, tt.channel, false, tt.force, tt.syncServices, &update.Client{API: srv.URL})
+			if tt.wantError == "" {
+				if err != nil {
+					t.Fatalf("runUpdate error = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
+				t.Fatalf("runUpdate error = %v, want %q", err, tt.wantError)
+			}
+		})
+	}
+}
+
 func TestServiceUpdateChecksPublishedVersion(t *testing.T) {
 	const nightly = "v0.1.3-nightly.5"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
