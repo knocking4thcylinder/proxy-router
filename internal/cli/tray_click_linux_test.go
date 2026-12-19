@@ -2,7 +2,10 @@
 
 package cli
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestTrayClickDestination(t *testing.T) {
 	const (
@@ -45,5 +48,23 @@ func TestTrayMenuCommand(t *testing.T) {
 		if got := trayMenuCommand(tc.body); got != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.body, got, tc.want)
 		}
+	}
+}
+
+func TestTrayAnchorWaitsForCurrentClick(t *testing.T) {
+	defer lastTrayClick.Store(nil)
+	defer usedTrayClick.Store(nil)
+	first, next := panelAnchor{1524, 1045}, panelAnchor{1640, 1045}
+	lastTrayClick.Store(&first)
+	if got, ok := statusItemAnchor(); !ok || got != first {
+		t.Fatalf("first click = %v, %v", got, ok)
+	}
+	timer := time.AfterFunc(5*time.Millisecond, func() { lastTrayClick.Store(&next) })
+	defer timer.Stop()
+	if got, ok := statusItemAnchor(); !ok || got != next {
+		t.Fatalf("reopened at %v, %v, want %v", got, ok, next)
+	}
+	if got, ok := statusItemAnchor(); !ok || got != next {
+		t.Fatalf("menu fallback = %v, %v", got, ok)
 	}
 }
