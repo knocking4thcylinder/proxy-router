@@ -20,7 +20,8 @@ internal sealed partial class AtlasWindow
     private void Settings()
     {
         var body = Sheet("Settings", Home);
-        body.Children.Add(Option("\uE774", "Traffic mode", data.Tun ? "All traffic" : "Proxy only", () =>
+        settingsPage = true;
+        var traffic = Option("\uE774", "Traffic mode", data.Tun ? "All traffic" : "Proxy only", () =>
         {
             var modes = Sheet("Traffic mode", Settings);
             foreach (bool tun in new[] { true, false })
@@ -30,14 +31,22 @@ internal sealed partial class AtlasWindow
                 modes.Children.Add(Hint(tun ? "Route traffic through Wintun. Rules override the default route. Requires administrator approval and wintun.dll."
                     : "Only apps configured to use the local proxy are routed. App rules pause."));
             }
-        }));
+        });
+        traffic.IsEnabled = router.Preview || !data.Connected || router.OwnsWorker;
+        body.Children.Add(traffic);
         void ToggleSetting(string glyph, string label, bool value, bool enabled, Action<bool> change, string? hint = null)
         {
             var toggle = new ToggleSwitch { IsOn = value, IsEnabled = enabled, OnContent = null, OffContent = null,
                 Width = 44, MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Right };
+            toggle.Resources["ToggleSwitchFillOff"] = Brush(0x484954);
+            toggle.Resources["ToggleSwitchStrokeOff"] = Brush(0x50515c);
             toggle.Resources["ToggleSwitchFillOn"] = Brush(Relay);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, label);
-            toggle.Toggled += (_, _) => change(toggle.IsOn);
+            toggle.Toggled += (_, _) =>
+            {
+                if (pending) { if (toggle.IsOn != value) toggle.IsOn = value; return; }
+                change(toggle.IsOn);
+            };
             var description = new StackPanel { Spacing = 2, Children = { Text(label) } };
             if (hint != null) description.Children.Add(Text(hint, 11, Muted));
             var icon = Symbol(glyph);
@@ -63,10 +72,10 @@ internal sealed partial class AtlasWindow
             if (router.RestartRequired) body.Children.Add(Hint("Update installed. Quit and reopen Proxy Router."));
             else if (!string.IsNullOrEmpty(latest))
                 body.Children.Add(Option("\uE896", "Install update", latest, () =>
-                    Confirm("Install update?", $"Install {latest}? Quit and reopen Proxy Router to use the update.",
+                    Confirm("Install update?",  $"Install {latest}? Disconnect first. The tray will reopen after installation.",
                         "Install update", () => Change(new("update"), Settings, "Installing update…"), Settings)));
             else body.Children.Add(Option("\uE72C", latest == null ? "Check for updates" : "Up to date", "", () =>
-                Perform(async () => { latest = await router.Read<string>(new("check")); Settings(); }, "Checking for updates…")));
+                Perform(async () => { var token = generation; latest = await router.Read<string>(new("check")); if (StillHere(token)) Settings(); }, "Checking for updates…")));
         }
         else body.Children.Add(Hint("Demo · Changes last until the window closes."));
         if (data.Addresses.Count > 0)
@@ -74,8 +83,9 @@ internal sealed partial class AtlasWindow
             body.Children.Add(Divider());
             body.Children.Add(Hint("Local proxies"));
         }
+        body.Padding = new(13, 13, 13, 20);
         foreach (var (name, value) in data.Addresses.OrderBy(item => item.Key))
-            body.Children.Add(Row("\uE8C8", name, value, () => Perform(() =>
+            body.Children.Add(ButtonFor(Pair(Text(name), Horizontal(8, Text(value, 12, Muted), Symbol("\uE8C8"))), $"Copy {name} {value}", () => Perform(() =>
             {
                 Copy(value);
                 Message("Address copied");

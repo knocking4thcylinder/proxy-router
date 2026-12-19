@@ -79,8 +79,9 @@ internal sealed partial class AtlasWindow
             {
                 domainsButton = Link("Domains", () => Perform(async () =>
                 {
+                    var token = generation;
                     var catalog = await router.Read<Dictionary<string, string[]?>>(new("catalog"));
-                    if (closed) return;
+                    if (!StillHere(token)) return;
                     var domains = catalog.GetValueOrDefault(match.Key) ?? [];
                     var text = Hint(domains.Length == 0 ? "No domains available" : string.Join("\n", domains));
                     text.IsTextSelectionEnabled = true;
@@ -102,7 +103,7 @@ internal sealed partial class AtlasWindow
                 menu.Items.Add(option);
             }
             folder.Flyout = menu;
-            var changeMatch = Option("\uE721", "Match", match.Title, () =>
+            var changeMatch = Option("\uE774", "Match", match.Title, () =>
                 Matches(match, (next, category) =>
                 {
                     if (next.Key != key && data.Rules.Any(r => r.Key == next.Key))
@@ -114,7 +115,9 @@ internal sealed partial class AtlasWindow
             ToolTipService.SetToolTip(changeMatch, match.Value);
             changeMatch.Margin = new(0, 7, 0, 0);
             body.Children.Add(changeMatch);
-            body.Children.Add(Option("\uE8AB", "Destination", chosen ? data.Label(target) : "Choose…", () =>
+            var destination = chosen ? data.Label(target) : "Choose…";
+            var symbol = (UIElement?)Flag(data.Find(target)) ?? (chosen && target == null ? (UIElement)DirectIcon(Muted) : Symbol("\uE707"));
+            body.Children.Add(ButtonFor(OptionContent(symbol, "Destination", destination), $"Destination {destination}", () =>
                 Pick(target, next => { target = next; chosen = true; Render(); }, Render, hasSelection: chosen)));
             if (target != null && data.Find(target) == null) body.Children.Add(Hint("Server unavailable. Matching traffic is blocked."));
             var save = Commit(key == "" ? "Add rule" : "Save changes", () =>
@@ -154,8 +157,9 @@ internal sealed partial class AtlasWindow
         Choice[] choices = [];
         void Select(string category, string value) => Perform(async () =>
         {
+            var token = generation;
             var rule = await router.Read<Rule>(new("validate", Kind: category, Value: value));
-            if (!closed) choose(rule, category);
+            if (StillHere(token)) choose(rule, category);
         }, "Checking match…");
         // A PATH search can return thousands of executables. Create rows
         // in batches as the user approaches the end of the visible results.
@@ -180,8 +184,9 @@ internal sealed partial class AtlasWindow
         void Filter()
         {
             var query = search.Text.Trim();
-            filtered = choices.Where(c => c.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                c.Detail.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var terms = query.Split([' ', '-', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            filtered = choices.Where(c => terms.All(word => c.Name.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                c.Detail.Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
             list.ChangeView(null, 0, null, true);
             items.Children.Clear();
             More();
@@ -189,8 +194,9 @@ internal sealed partial class AtlasWindow
             empty.Text = kind == "IP" ? "Enter an address or CIDR range, then press Enter." : "No matches";
             bool literal = query.Length > 0 && (kind != "Services" || query.Contains('.'));
             empty.Visibility = filtered.Length == 0 && !literal ? Visibility.Visible : Visibility.Collapsed;
-            manual.Content = !literal ? null : Row("\uE710", query, kind == "Services" ? "Use domain" : "Use match",
+            manual.Content = kind == "IP" ? Commit("Use address", () => Select(kind, query)) : !literal ? null : Row("\uE710", query, kind == "Services" ? "Use domain" : "Use match",
                 () => Select(kind, query));
+            if (manual.Content is Button submit) submit.IsEnabled = query.Length > 0;
             manual.Visibility = manual.Content == null ? Visibility.Collapsed : Visibility.Visible;
         }
         void Switch(int index)
@@ -205,33 +211,48 @@ internal sealed partial class AtlasWindow
                 2 => "Search commands or paths",
                 _ => "IP address or subnet"
             };
+            AutomationProperties.SetName(search, search.PlaceholderText);
             search.Text = current?.Kind == kind && current.Category != "Preset" ? current.Value : "";
             Filter();
             search.Focus(FocusState.Programmatic);
             if (kind == "IP") return;
-            Perform(async () =>
+            Load(kind, generation);
+        }
+        async void Load(string tab, long token)
+        {
+            try
             {
-                if (kind == "Services")
+                Choice[] found;
+                if (tab == "Services")
                 {
                     var catalog = await router.Read<Dictionary<string, string[]?>>(new("catalog"));
-                    choices = catalog.OrderBy(e => e.Key).Select(e => new Choice(e.Key, e.Key, "Preset",
+                    found = catalog.OrderBy(e => e.Key).Select(e => new Choice(e.Key, e.Key, "Preset",
                         string.Join(", ", e.Value ?? []))).ToArray();
                 }
                 else
                 {
-                    var apps = await router.Read<ProgramMatch[]>(new(kind == "Apps" ? "apps" : "commands"));
-                    choices = apps.Select(app => new Choice(app.Name, app.Process, kind, app.Process)).ToArray();
+                    var apps = await router.Read<ProgramMatch[]>(new(tab == "Apps" ? "apps" : "commands"));
+                    if (tab == "Apps" && !router.Preview) apps = await Task.Run(() => InstalledApps.Merge(apps));
+                    found = apps.Select(app => new Choice(app.Name, app.Process, tab, app.Process)).ToArray();
                 }
-                if (!closed) Filter();
-            }, "Loading…");
+                if (!StillHere(token) || tab != kind) return;
+                choices = found;
+                Filter();
+            }
+            catch (Exception ex) { if (StillHere(token) && kind == tab) Message(ex.Message, true); }
         }
         search.TextChanged += (_, _) => Filter();
         search.KeyDown += (_, e) =>
         {
             if (e.Key != VirtualKey.Enter || search.Text.Trim().Length == 0) return;
             e.Handled = true;
-            var exact = choices.FirstOrDefault(c => c.Name.Equals(search.Text.Trim(), StringComparison.OrdinalIgnoreCase));
-            Select(exact?.Kind ?? kind, exact?.Value ?? search.Text.Trim());
+            var query = search.Text.Trim();
+            var exact = filtered.FirstOrDefault(c => c.Name.Equals(query, StringComparison.OrdinalIgnoreCase)
+                || c.Value.Equals(query, StringComparison.OrdinalIgnoreCase));
+            var selected = exact ?? (filtered.Length == 1 ? filtered[0] : null);
+            if (kind == "IP" || kind == "Services" && query.Contains('.')) Select(kind, query);
+            else if (selected != null) Select(selected.Kind, selected.Value);
+            else if (filtered.Length == 0 && kind != "Services" && Path.IsPathFullyQualified(query)) Select(kind, query);
         };
         Switch(Math.Max(0, Array.IndexOf(kinds, current?.Kind)));
     }

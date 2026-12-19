@@ -282,7 +282,7 @@ server by name turns this off.`,
 					fmt.Fprintf(os.Stderr, "testing %d servers...\n", len(entries))
 				} else {
 					cache := loadPingCache(e.cfg.Dir())
-					plan = planFastest(entries, cache, time.Now())
+					plan = planFastest(entries, cache, time.Now(), opts.DownloadURL != "")
 					if len(plan.probe) == 0 {
 						// Every entry was measured within the reuse
 						// window; pick without probing again.

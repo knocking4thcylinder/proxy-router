@@ -59,8 +59,10 @@ On KDE, the tray forwards root menu events over the existing command
 socket. Atlas clears its contents while the menu is open. It keeps the
 Wayland surface mapped until the menu closes so Plasma retains focus.
 
-Wayland uses layer shell where available and falls back to compositor
-placement. X11 uses a popup. Mixed-scale monitors and positioning on
+Wayland uses layer shell where available. For an anchored tray on a
+compositor without layer shell, the launcher retries with an X11 popup
+if a display is available. Otherwise the compositor places the window.
+X11 repositions the popup as pages change height. Mixed-scale monitors and positioning on
 compositors other than Hyprland and KDE need more testing.
 
 The picker supports latency checks and Fastest available in the live build.
@@ -76,8 +78,9 @@ Search and rule fields support click placement, drag selection, double-click
 word selection and triple-click select all. Use arrows, Home and End with
 Shift to select, or Ctrl+Left/Right to move by word. Ctrl+A/C/X/V select
 all, copy, cut and paste a single line. Ctrl+Z undoes and Ctrl+Shift+Z
-redoes edits in the focused field. Ctrl+U clears it. Tab switches between
-name and group. Enter selects a unique search result.
+redoes edits in the focused field. Ctrl+U clears it. Tab and Shift+Tab move between controls.
+Enter selects a unique search result. Click the clear button to empty
+the search and keep typing.
 
 ## Tests
 

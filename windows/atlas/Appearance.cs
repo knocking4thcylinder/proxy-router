@@ -46,6 +46,20 @@ internal sealed partial class AtlasWindow
         else lastRegion = region;
     }
 
+    private static Grid DirectIcon(uint color)
+    {
+        var ink = Brush(color);
+        return new Grid
+        {
+            Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center,
+            Children = {
+                new Polyline { Stroke = ink, StrokeThickness = 1.5, Points = new PointCollection {
+                    new(1, 8), new(11, 8), new(6, 3), new(11, 8), new(6, 13) } },
+                new Line { X1 = 14, X2 = 14, Y1 = 2, Y2 = 14, Stroke = ink, StrokeThickness = 1.5 }
+            }
+        };
+    }
+
     private static FontIcon Symbol(string glyph, double size = 15, uint color = Muted) =>
         new() { Glyph = glyph, FontSize = size, Foreground = Brush(color) };
 
@@ -85,6 +99,7 @@ internal sealed partial class AtlasWindow
         field.Resources["TextControlForegroundFocused"] = Brush(Ink);
         field.Resources["TextControlBorderBrushFocused"] = Brush(Relay);
         field.Resources["TextControlBackgroundPointerOver"] = Brush(0x181920);
+        field.Resources["TextControlBorderBrushPointerOver"] = Brush(0x50515c);
         field.Resources["TextControlForegroundPointerOver"] = Brush(Ink);
         field.Resources["TextControlButtonForeground"] = Brush(Muted);
         field.Resources["TextControlButtonForegroundPointerOver"] = Brush(Ink);
@@ -133,10 +148,11 @@ internal sealed partial class AtlasWindow
 
     private static UIElement MatchIcon(string kind, string title)
     {
-        if (kind == "Services" && title is "ChatGPT" or "Claude" or "Discord" or "Gemini" or "Telegram" or "YouTube")
+        if (kind == "Apps") title = System.IO.Path.GetFileNameWithoutExtension(title);
+        if (kind is "Services" or "Apps" && title is "ChatGPT" or "Claude" or "Discord" or "Gemini" or "Telegram" or "YouTube")
             return new Image { Width = 19, Height = 19,
                 Source = new BitmapImage(new Uri($"ms-appx:///Assets/app-{title.ToLowerInvariant()}.png")) };
-        return Symbol(kind switch { "CLI" => "\uE756", "IP" => "\uE8C8", "Apps" => "\uE71D", _ => "\uE774" }, 17);
+        return Symbol(kind switch { "CLI" => "\uE756", "IP" => "\uE968", "Apps" => "\uE71D", _ => "\uE774" }, 17);
     }
 
     private Button RuleRow(Rule rule)
@@ -144,7 +160,7 @@ internal sealed partial class AtlasWindow
         var detail = rule.Blocked ? "Blocked" : data.Label(rule.Destination);
         var name = Text(rule.Name);
         var destination = Text(detail, 13, rule.Blocked ? Danger : Ink);
-        var mark = rule.Direct ? Symbol("\uE72A", 13, Ink) : rule.Blocked ? Symbol("\uE7BA", 14, Danger)
+        var mark = rule.Direct ? DirectIcon(Ink) : rule.Blocked ? Symbol("\uE7BA", 14, Danger)
             : (UIElement?)Flag(data.Find(rule.Destination)) ?? Symbol("\uE774", 14, Relay);
         var target = Horizontal(5, mark, destination);
         var line = new Line { X2 = 1, Stretch = Stretch.Fill, Stroke = Brush(rule.Blocked ? Danger : 0x504e63),

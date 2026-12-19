@@ -6,7 +6,7 @@ package cli
 #cgo LDFLAGS: -L${SRCDIR}/atlas -lAtlas -L/usr/lib/swift -framework SwiftUI -framework AppKit
 #include <stdlib.h>
 void atlas_run(int x, int y, int anchored);
-void atlas_command(const char *command, int x, int y, int anchored);
+int atlas_command(const char *command, int x, int y, int anchored);
 */
 import "C"
 
@@ -42,9 +42,9 @@ func runAtlas(p *panel, ln net.Listener) error {
 			}
 			_ = c.SetReadDeadline(time.Now().Add(time.Second))
 			data, _ := io.ReadAll(io.LimitReader(c, 256))
-			_ = c.Close()
 			cmd, a, ok := parsePanelRequest(string(data))
 			if cmd == "" {
+				c.Close()
 				continue
 			}
 			var anchored C.int
@@ -52,7 +52,10 @@ func runAtlas(p *panel, ln net.Listener) error {
 				anchored = 1
 			}
 			name := C.CString(cmd)
-			C.atlas_command(name, C.int(a.X), C.int(a.Y), anchored)
+			if C.atlas_command(name, C.int(a.X), C.int(a.Y), anchored) != 0 {
+				_, _ = c.Write([]byte("ok"))
+			}
+			c.Close()
 			C.free(unsafe.Pointer(name))
 		}
 	}()

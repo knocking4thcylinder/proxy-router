@@ -196,7 +196,7 @@ type fastestPlan struct {
 // speed, so the budget reaches untested servers first and repeated runs
 // converge to full coverage. Unknown or replaced entries keep config order
 // behind the cached ones.
-func planFastest(entries []config.Entry, cache pingCache, now time.Time) fastestPlan {
+func planFastest(entries []config.Entry, cache pingCache, now time.Time, requireSpeed bool) fastestPlan {
 	type cached struct {
 		en    config.Entry
 		speed float64
@@ -208,7 +208,7 @@ func planFastest(entries []config.Entry, cache pingCache, now time.Time) fastest
 		rec, ok := cache.Records[pingKey(en.Group, en.Server.Name)]
 		if ok && rec.Server == serverFingerprint(en.Server) {
 			switch age := now.Sub(rec.At); {
-			case age < pingCacheFresh:
+			case age < pingCacheFresh && (!requireSpeed || rec.Err != "" || rec.Speed > 0 || rec.SpeedErr != ""):
 				fresh = append(fresh, cacheResult(en, rec))
 				continue
 			case age < pingCacheOrder:

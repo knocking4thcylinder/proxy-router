@@ -18,9 +18,12 @@ internal sealed partial class AtlasWindow : Window
     private readonly Tray? tray;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly TextBlock notice = Text("", 12, 0xffaaa8);
-    private readonly StackPanel surface = new() { VerticalAlignment = VerticalAlignment.Top, Background = Brush(0x1c1d23), CornerRadius = new(16) };
+    private readonly StackPanel surface = new() { VerticalAlignment = VerticalAlignment.Top, Background = Brush(0x1c1d23), CornerRadius = new(20) };
     private bool pending, refreshing, closed;
-    private long dismissed;
+    private long dismissed, generation, nextUpdate;
+    private bool pollFailed, settingsPage;
+    private double lastScale;
+    private bool StillHere(long token) => !closed && generation == token;
     private string? lastSnapshot;
     private readonly Grid root = new() { Background = Brush(0x1c1d23), RequestedTheme = ElementTheme.Dark };
     private readonly HashSet<string> folded = [];
@@ -30,6 +33,7 @@ internal sealed partial class AtlasWindow : Window
     public AtlasWindow(Router session)
     {
         router = session;
+        router.Progress = line => { if (!closed) Message(line); };
         Title = router.Preview ? "Proxy Router Atlas · Demo" : "Proxy Router";
         Content = root;
         notice.TextWrapping = TextWrapping.Wrap;
@@ -52,20 +56,26 @@ internal sealed partial class AtlasWindow : Window
         }
         if (!router.Preview)
         {
-            tray = new Tray(Toggle, Reveal, Power, () => { Reveal(); Settings(); }, Close);
+            tray = new Tray(Toggle, Reveal, Power, () => { Reveal(); Settings(); }, Close,
+                () => { Reveal(); Pick(data.Route, target => Change(new Request(target == null ? "default" : "select").WithTarget(target), Home), Home, true); },
+                Copy, () => Change(new("restart"), Settings, "Restarting…"));
             Activated += (_, e) =>
             {
-                if (e.WindowActivationState == WindowActivationState.Deactivated && !pending && !closed) Hide();
+                if (e.WindowActivationState == WindowActivationState.Deactivated && !closed) Hide();
             };
         }
         Closed += (_, _) => { closed = true; timer.Stop(); tray?.Dispose(); };
         root.KeyDown += (_, e) =>
         {
-            if (e.Key != VirtualKey.Escape || pending) return;
+            if (e.Key != VirtualKey.Escape) return;
             e.Handled = true;
             if (back != null) back(); else if (router.Preview) Close(); else Hide();
         };
-        surface.Loaded += (_, _) => Resize();
+        surface.Loaded += (_, _) =>
+        {
+            surface.XamlRoot.Changed += (_, _) => { if (surface.XamlRoot.RasterizationScale != lastScale) Resize(); };
+            Resize();
+        };
         surface.SizeChanged += (_, e) => { if (e.PreviousSize.Height != e.NewSize.Height) Resize(); };
         timer.Tick += (_, _) => Poll();
         timer.Start();
@@ -77,6 +87,7 @@ internal sealed partial class AtlasWindow : Window
     {
         if (!AppWindow.IsVisible) return;
         dismissed = Environment.TickCount64;
+        generation++;
         AppWindow.Hide();
     }
 
@@ -92,10 +103,11 @@ internal sealed partial class AtlasWindow : Window
         if (closed) return;
         if (!router.Preview)
         {
-            var point = System.Windows.Forms.Cursor.Position;
-            anchor = new(point.X, point.Y);
+            var point = tray?.Anchor;
+            var work = DisplayArea.Primary.WorkArea;
+            anchor = point.HasValue ? new(point.Value.X, point.Value.Y) : new(work.X + work.Width - 16, work.Y + work.Height);
         }
-        if (!pending && !AppWindow.IsVisible && back != null) Home();
+        if (!AppWindow.IsVisible && back != null) Home();
         AppWindow.Show();
         Activate();
         Resize();
@@ -105,7 +117,7 @@ internal sealed partial class AtlasWindow : Window
     private void Resize()
     {
         if (closed || surface.XamlRoot == null || !AppWindow.IsVisible) return;
-        double scale = surface.XamlRoot.RasterizationScale;
+        double scale = lastScale = surface.XamlRoot.RasterizationScale;
         var height = Math.Clamp(surface.ActualHeight, 174, 580);
         AppWindow.ResizeClient(new SizeInt32((int)Math.Round(340 * scale), (int)Math.Ceiling(height * scale)));
         RoundPanel(scale);
@@ -117,8 +129,9 @@ internal sealed partial class AtlasWindow : Window
             Math.Clamp(top, area.Y, area.Y + Math.Max(0, area.Height - h))));
     }
 
-    private void Message(string text)
+    private void Message(string text, bool error = false)
     {
+        notice.Foreground = Brush(error || text.Length > 0 && text == data.Problem ? Danger : Muted);
         notice.Text = text;
         notice.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -132,44 +145,66 @@ internal sealed partial class AtlasWindow : Window
             var snapshot = await router.Refresh();
             if (closed || pending) return;
             var key = System.Text.Json.JsonSerializer.Serialize(snapshot);
+            if (pollFailed) { pollFailed = false; Message(snapshot.Problem, true); }
+            if (!router.Preview && snapshot.UpdateSeconds > 0 && !snapshot.Connected && !router.OwnsWorker)
+            {
+                var now = Environment.TickCount64;
+                bool due = nextUpdate > 0 && now >= nextUpdate;
+                if (nextUpdate == 0 || due) nextUpdate = now + snapshot.UpdateSeconds * 1000;
+                if (due && !AppWindow.IsVisible)
+                {
+                    Perform(async () =>
+                    {
+                        var found = await router.Read<string>(new("check"));
+                        if (!closed && !AppWindow.IsVisible && found.Length > 0)
+                        {
+                            await router.Change(new("update"), snapshot);
+                            if (!closed) Close();
+                        }
+                    }, "Checking for updates…");
+                    return;
+                }
+            }
             if (lastSnapshot == key) return;
             lastSnapshot = key;
             data = snapshot;
             tray?.Update(data, false);
             if (back == null) Home();
         }
-        catch (Exception ex) { if (!closed) { lastSnapshot = null; Message(ex.Message); } }
+        catch (Exception ex) { if (!closed) { lastSnapshot = null; pollFailed = true; Message(ex.Message, true); } }
         finally { refreshing = false; }
     }
 
-    private static void BlockInput(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e) => e.Handled = true;
-
     private async void Perform(Func<Task> work, string status = "Working…")
     {
-        if (pending || closed) return;
+        if (closed) return;
+        if (pending) { Message("Finish the current action first."); return; }
         pending = true;
-        root.IsHitTestVisible = false;
-        root.PreviewKeyDown += BlockInput;
+        // Escape, click-away and navigation remain available while mutations serialize.
+        var token = generation;
         tray?.Update(data, true);
         Message(status);
         try { await work(); if (!closed && notice.Text == status) Message(data.Problem); }
         catch (Exception ex)
         {
-            if (!closed) { if (!AppWindow.IsVisible) Reveal(); Message(ex.Message); }
+            if (StillHere(token)) { pending = false; if (settingsPage) Settings(); Message(ex.Message, true); }
         }
         finally
         {
             pending = false;
-            if (!closed) { root.PreviewKeyDown -= BlockInput; root.IsHitTestVisible = true; tray?.Update(data, false); }
+            if (!closed) tray?.Update(data, false);
         }
     }
 
     private void Change(Request q, Action done, string status = "Saving…") => Perform(async () =>
     {
+        var token = generation;
         await router.Change(q, data);
+        if (closed) return;
+        if (router.RestartRequired) { Close(); return; }
         data = await router.Refresh();
         lastSnapshot = System.Text.Json.JsonSerializer.Serialize(data);
-        if (!closed) done();
+        if (StillHere(token)) done(); else if (!closed && back == null) Home();
     }, status);
 
     private void Power() => Change(new("power"), Home, data.Connected ? "Disconnecting…" : "Connecting…");
@@ -195,6 +230,7 @@ internal sealed partial class AtlasWindow : Window
         button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Color.FromArgb(17, 255, 255, 255));
         button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
         AutomationProperties.SetName(button, label);
+        if (selected) AutomationProperties.SetItemStatus(button, "Selected");
         button.Click += (_, _) => click();
         return button;
     }
@@ -209,7 +245,7 @@ internal sealed partial class AtlasWindow : Window
         return new Image { Width = 17, Height = 17, Source = new BitmapImage(new Uri(path)) };
     }
 
-    private static Button Row(string glyph, string title, string detail, Action click, bool selected = false, Server? server = null)
+    private static Button Row(string glyph, string title, string detail, Action click, bool selected = false, Server? server = null, UIElement? icon = null)
     {
         var grid = new Grid { ColumnSpacing = 9 };
         grid.ColumnDefinitions.Add(new() { Width = new(18) });
@@ -220,7 +256,7 @@ internal sealed partial class AtlasWindow : Window
         value.MaxWidth = 128;
         Grid.SetColumn(label, 1);
         Grid.SetColumn(value, 2);
-        grid.Children.Add((UIElement?)Flag(server) ?? new FontIcon { Glyph = glyph, FontSize = 15, Foreground = Brush(selected ? Relay : Muted) });
+        grid.Children.Add(icon ?? (UIElement?)Flag(server) ?? new FontIcon { Glyph = glyph, FontSize = 15, Foreground = Brush(selected ? Relay : Muted) });
         grid.Children.Add(label);
         grid.Children.Add(value);
         return ButtonFor(grid, $"{title} {detail}", click, selected);
@@ -228,6 +264,8 @@ internal sealed partial class AtlasWindow : Window
 
     private void Show(StackPanel body, Action? previous = null)
     {
+        generation++;
+        settingsPage = false;
         back = previous;
         if (surface.Children.Count > 1) surface.Children.RemoveAt(0);
         surface.Children.Insert(0, body);
@@ -320,14 +358,16 @@ internal sealed partial class AtlasWindow : Window
         power.Margin = new(19, 0, 0, 0);
         power.HorizontalAlignment = HorizontalAlignment.Left;
         power.CornerRadius = new(23);
+        power.Shadow = new ThemeShadow();
+        power.Translation = new System.Numerics.Vector3(0, 0, 6);
         header.Children.Add(power);
-        var route = data.Label(data.Route);
+        var route = data.Default.Length == 0 ? "Unavailable" : data.Label(data.Route);
         var name = Text(route, 18);
         name.MaxLines = 2;
         name.TextWrapping = TextWrapping.Wrap;
         name.FontWeight = Semibold;
         var routeName = new Grid { ColumnSpacing = 5, HorizontalAlignment = HorizontalAlignment.Left };
-        var flag = data.Route == null ? Symbol("\uE72A", 14, Relay) : (UIElement?)Flag(data.Find(data.Route));
+        var flag = data.Default.Length == 0 ? null : data.Route == null ? DirectIcon(Relay) : (UIElement?)Flag(data.Find(data.Route));
         if (flag != null)
         {
             routeName.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -357,7 +397,7 @@ internal sealed partial class AtlasWindow : Window
         settings.Margin = new(0, 11, 9, 0);
         settings.Content = Symbol("\uE713", 18, Ink);
         settings.CornerRadius = new(16);
-        settings.Background = new SolidColorBrush(Color.FromArgb(61, 0, 0, 0));
+        settings.Background = new SolidColorBrush(Color.FromArgb(150, 19, 20, 28));
         header.Children.Add(settings);
         return header;
     }
@@ -365,6 +405,7 @@ internal sealed partial class AtlasWindow : Window
     private void Home()
     {
         var header = Header();
+        var originalMap = header.Children[0];
         var body = new StackPanel();
         body.Children.Add(header);
         body.Children.Add(new Border { Height = 1, Background = Brush(0x393941) });
@@ -387,8 +428,9 @@ internal sealed partial class AtlasWindow : Window
                     if (!folded.Add(key)) folded.Remove(key);
                     Home();
                 });
+                AutomationProperties.SetItemStatus(heading, folded.Contains(key) ? "Collapsed" : "Expanded");
                 heading.Height = heading.MinHeight = 34;
-                rows.Children.Add(Pair(heading, IconButton("\uE712", "Edit group", () => EditGroup(key))));
+                rows.Children.Add(Pair(heading, IconButton("\uE712", "Edit group " + key, () => EditGroup(key))));
                 if (folded.Contains(key)) continue;
             }
             foreach (var rule in group.OrderBy(r => r.Name))
@@ -396,8 +438,9 @@ internal sealed partial class AtlasWindow : Window
                 var row = RuleRow(rule);
                 if (!rule.Direct && !rule.Blocked)
                 {
-                    row.PointerEntered += (_, _) => header.Children[0] = AtlasMap.Draw(data.Find(rule.Destination), data.Icon == "on");
-                    row.PointerExited += (_, _) => header.Children[0] = AtlasMap.Draw(data.Find(data.Route), data.Icon == "on");
+                    FrameworkElement? preview = null;
+                    row.PointerEntered += (_, _) => header.Children[0] = preview ??= AtlasMap.Draw(data.Find(rule.Destination), data.Icon == "on");
+                    row.PointerExited += (_, _) => header.Children[0] = originalMap;
                 }
                 row.Opacity = data.Icon == "on" && data.Tun ? 1 : 0.65;
                 rows.Children.Add(row);
@@ -426,6 +469,7 @@ internal sealed partial class AtlasWindow : Window
             label.FontWeight = Semibold;
             label.HorizontalAlignment = HorizontalAlignment.Center;
             var tab = ButtonFor(label, titles[i], () => choose(index), selected == i);
+            AutomationProperties.SetItemStatus(tab, selected == i ? "Selected" : "Not selected");
             tab.MinHeight = 32;
             if (selected == i) tab.Background = Brush(0x36344e);
             tab.Padding = new(2);
@@ -438,6 +482,7 @@ internal sealed partial class AtlasWindow : Window
     private static TextBox Search(string hint)
     {
         var field = Input(hint, true);
+        AutomationProperties.SetName(field, hint);
         field.Loaded += (_, _) => field.Focus(FocusState.Programmatic);
         return field;
     }
@@ -452,17 +497,27 @@ internal sealed partial class AtlasWindow : Window
         if (global) body.Children.Add(new Border { Height = 16, Padding = new(7, 0, 0, 0),
             Child = Text("Applies to traffic without a matching rule.", 12, Muted) });
         var direct = hasSelection && selected == null;
-        body.Children.Add(Row("\uE72A", "Direct", direct ? "✓" : "Bypass the proxy", () => choose(null), direct));
+        body.Children.Add(Row("", "Direct", direct ? "✓" : "Bypass the proxy", () => choose(null), direct, icon: DirectIcon(direct ? Relay : Muted)));
         body.Children.Add(SearchBox(search));
-        body.Children.Add(Pair(tabs, IconButton("\uE9D9", "Test latency",
-            () => Change(new("ping"), Filter, "Testing servers…"))));
+        var latency = IconButton("", "Test latency", () => Change(new("ping"), Filter, "Testing servers…"));
+        latency.Content = new Microsoft.UI.Xaml.Shapes.Polyline
+        {
+            Stroke = Brush(Muted), StrokeThickness = 1.5,
+            Points = new PointCollection { new(0, 9), new(4, 9), new(7, 1), new(10, 16), new(13, 5), new(15, 9), new(18, 9) }
+        };
+        latency.IsEnabled = data.Servers.Length > 0;
+        body.Children.Add(Pair(tabs, latency));
         body.Children.Add(new ScrollViewer { Content = items, Height = 215, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         Server[] results = [];
         void Filter()
         {
             items.Children.Clear();
             if (global && scope == 0 && search.Text.Length == 0)
-                items.Children.Add(Row("\uE945", "Fastest available", "", () => Change(new("fastest"), Home, "Testing servers…")));
+            {
+                var fastest = Row("\uE945", "Fastest available", "", () => Change(new("fastest"), Home, "Testing servers…"));
+                fastest.IsEnabled = data.Servers.Length > 0;
+                items.Children.Add(fastest);
+            }
             var filtered = data.Servers.Where(s => s.Matches(search.Text));
             results = (scope switch
             {
@@ -487,9 +542,9 @@ internal sealed partial class AtlasWindow : Window
                 content.Children.Add((UIElement?)Flag(server) ?? Symbol("\uE774", 15, Relay));
                 content.Children.Add(line);
                 content.Children.Add(meta);
-                var row = ButtonFor(content, server.Label, () => choose(server.Id), current);
+                var row = ButtonFor(content, $"{server.Label}, {server.Group}, {server.Country}, {server.Latency}", () => choose(server.Id), current);
                 ToolTipService.SetToolTip(row, $"{server.Group} · {server.Country} · {server.Name}");
-                var star = IconButton(server.Saved ? "\uE735" : "\uE734", server.Saved ? "Unsave" : "Save server",
+                var star = IconButton(server.Saved ? "\uE735" : "\uE734", (server.Saved ? "Unsave " : "Save ") + server.Label,
                     () => Change(new Request("favorite", Enabled: !server.Saved).WithTarget(server.Id), Filter), server.Saved);
                 items.Children.Add(Pair(row, star));
             }

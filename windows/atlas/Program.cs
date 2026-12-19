@@ -44,6 +44,7 @@ public sealed partial class AtlasApp : Application
             new AtlasApp();
         });
         reveal?.Dispose();
+        if (router.RestartRequired) router.Relaunch(hidden);
     }
 
     public AtlasApp()

@@ -38,6 +38,7 @@ struct AtlasView: View {
     let resize: (CGFloat) -> Void
     let dismiss: () -> Void
     @FocusState var searching: Bool
+    @State var confirmUpdate = false
     @State var copied = ""
 
     var body: some View {
@@ -136,7 +137,9 @@ struct AtlasView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Default route").foregroundStyle(Color.muted).font(.system(size: 12))
                             HStack(spacing: 5) {
-                                if s.Default == "direct" {
+                                if s.Default.isEmpty {
+                                    Text("Unavailable")
+                                } else if s.Default == "direct" {
                                     Image(systemName: "arrow.right.to.line").foregroundStyle(Color.relay)
                                     Text("Direct")
                                 } else if let current = s.find(s.Current) {
@@ -159,7 +162,7 @@ struct AtlasView: View {
             }
             .padding(.leading, 19).padding(.trailing, 9).frame(height: 112)
             .background(alignment: .trailing) {
-                AtlasMap(server: s.Default == "direct" ? nil : s.find(model.preview ?? s.Current))
+                AtlasMap(server: s.Default.isEmpty || s.Default == "direct" ? nil : s.find(model.preview ?? s.Current))
                     .opacity(s.Icon == "on" ? 0.92 : 0.23)
             }
             .background(LinearGradient(colors: [Color(rgb: 0x22222c), Color(rgb: 0x272644)],
@@ -203,7 +206,7 @@ struct AtlasView: View {
             let end = Path(ellipseIn: CGRect(x: size.width-6, y: 0.5, width: 5, height: 5))
             if rule.Direct { context.stroke(end, with: .color(.muted)) }
             else { context.fill(end, with: .color(rule.Blocked ? .danger : .relay)) }
-        }.frame(height: 6)
+        }.frame(height: 6).accessibilityHidden(true)
     }
 
     @ViewBuilder func destination(_ rule: Rule, _ s: Snapshot) -> some View {

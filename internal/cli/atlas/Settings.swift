@@ -47,11 +47,16 @@ extension AtlasView {
                 option("Update service", "arrow.clockwise", "Restart") { model.change("restart") }.disabled(s.Busy)
             }
             if let latest = model.update, !latest.isEmpty {
-                option("Install update", "arrow.down.circle", latest) { model.change("update") }.disabled(s.Busy)
+                option("Install update", "arrow.down.circle", latest) { confirmUpdate = true }
+                    .disabled(s.Busy || model.pending)
+                    .confirmationDialog("Install " + latest + "?", isPresented: $confirmUpdate, titleVisibility: .visible) {
+                        Button("Install update") { model.change("update") }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text("The tray will reopen. Routing may pause while services restart.") }
             } else {
                 option(model.update == nil ? "Check for updates" : "Up to date", "arrow.clockwise") {
                     model.checkUpdate()
-                }
+                }.disabled(s.Busy || model.pending)
             }
             if !s.Addresses.isEmpty {
                 Divider().padding(.vertical, 8)
@@ -74,7 +79,7 @@ extension AtlasView {
             HStack(spacing: 8) {
                 if model.pending || s.Busy { ProgressView().controlSize(.mini).frame(width: 19) }
                 else { Color.clear.frame(width: 19, height: 1) }
-                Text(s.Busy ? s.Status : (model.pending ? "Checking for updates…" : ""))
+                Text(s.Busy ? s.Status : (model.checkingUpdate ? "Checking for updates…" : "Working…"))
                     .font(.caption).foregroundStyle(Color.muted)
                 Spacer()
             }
@@ -98,6 +103,7 @@ extension AtlasView {
                         if tun == s.Tun { Image(systemName: "checkmark").foregroundStyle(Color.relay) }
                     }.padding(8)
                 }.buttonStyle(Row(selected: tun == s.Tun))
+                    .accessibilityAddTraits(tun == s.Tun ? .isSelected : [])
             }
         }.disabled(s.Foreground || s.Busy || model.pending)
     }

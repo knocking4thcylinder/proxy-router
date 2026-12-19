@@ -223,9 +223,20 @@ impl Atlas {
     pub fn submit_match(&mut self, cx: &mut Context<Self>) {
         let q = self.draft.query.trim().to_owned();
         let kind = KINDS[self.draft.category];
+        let matches = self.matches();
         if kind == "IP" || kind == "Services" && q.contains('.') {
             self.validate(kind, &q, cx)
-        } else if let [(_, value)] = self.matches().as_slice() {
+        } else if let Some((_, value)) = matches
+            .iter()
+            .find(|(name, val)| name.eq_ignore_ascii_case(&q) || val.eq_ignore_ascii_case(&q))
+            .or_else(|| {
+                if matches.len() == 1 {
+                    matches.first()
+                } else {
+                    None
+                }
+            })
+        {
             self.validate(if kind == "Services" { "Preset" } else { kind }, value, cx)
         } else if kind != "Services" && q.starts_with('/') {
             self.validate(kind, &q, cx)
@@ -237,6 +248,9 @@ impl Atlas {
         for (i, name) in KINDS.iter().enumerate() {
             tabs = tabs.child(
                 button(*name)
+                    .role(Role::Tab)
+                    .aria_label(*name)
+                    .aria_selected(index == i)
                     .child(*name)
                     .h(px(32.))
                     .px(px(2.))
@@ -244,9 +258,10 @@ impl Atlas {
                     .justify_center()
                     .text_size(px(12.))
                     .when(i == index, |d| d.bg(rgb(0x36344e)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         if !this.pending {
-                            this.category(i, cx)
+                            this.category(i, cx);
+                            this.focus_page(window, cx)
                         }
                     })),
             );
@@ -324,6 +339,12 @@ impl Atlas {
                         };
                         let assigned = this.state.rules.iter().find(|r| r.key == key);
                         button(("match", i))
+                            .aria_label(format!("{title}, {value}"))
+                            .child(this.icons.badge(
+                                &value,
+                                &title,
+                                ["globe", "app", "terminal"][index],
+                            ))
                             .w_full()
                             .child(
                                 div()
@@ -354,7 +375,7 @@ impl Atlas {
                                         }),
                                 )
                             })
-                            .child("›")
+                            .child(picker::icon("next", 14., MUTED))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.validate(
                                     if index == 0 { "Preset" } else { KINDS[index] },
@@ -433,9 +454,10 @@ impl Atlas {
                     .child(self.text_field(input::Field::Group, "Ungrouped", cx))
                     .child(
                         button("groups")
+                            .aria_label("Choose existing group")
                             .h(px(36.))
                             .text_color(rgb(RELAY))
-                            .child("Choose")
+                            .child(picker::icon("folder", 18., RELAY))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.page = Page::Groups;
                                 cx.notify()
@@ -455,16 +477,18 @@ impl Atlas {
                         .child("Server unavailable. Matching traffic is blocked."),
                 )
             })
-            .when(self.catalog.domains.contains_key(&d.matched.key), |d| {
-                d.child(
-                    self.navigate("Domains", String::new(), Page::Domains, cx)
-                        .h(px(28.)),
-                )
-            })
             .child(self.save_button(
                 if new { "Add rule" } else { "Save changes" },
                 "save",
-                d.direct || d.target.is_some() && !unavailable,
+                d.direct
+                    || d.target.as_ref().is_some_and(|target| {
+                        !unavailable
+                            || self.state.rules.iter().any(|r| {
+                                r.key == d.original
+                                    && r.server == target.name
+                                    && r.group == target.group
+                            })
+                    }),
                 cx,
             ))
             .when(!new, |d| {
@@ -559,12 +583,17 @@ impl Atlas {
             }
             Page::Delete => self
                 .sheet("Delete rule?", cx)
-                .child(div().truncate().child(d.matched.title.clone()))
+                .child(div().truncate().child(if d.alias.trim().is_empty() {
+                    d.matched.title.clone()
+                } else {
+                    d.alias.clone()
+                }))
                 .child("Traffic will follow the default routing policy.")
                 .child(self.save_button("Delete rule", "delete", true, cx))
                 .child(cancel),
             Page::Group => self
                 .sheet("Edit group", cx)
+                .gap(px(9.))
                 .child("Group name")
                 .child(div().flex().h(px(36.)).child(self.text_field(
                     input::Field::Group,

@@ -133,3 +133,46 @@ func TestAtlasManagedCommand(t *testing.T) {
 		t.Fatal(edit, err)
 	}
 }
+
+func TestAtlasDefaultRouteReload(t *testing.T) {
+	for _, raw := range []string{"default: proxy # keep this comment\ndomain_strategy: AsIs\n", "default: proxy\npools:\n  default:\n    servers: [Paris]\n", "{default: proxy, domain_strategy: AsIs}\n", "domain_strategy: AsIs\n"} {
+		dir := t.TempDir()
+		filename := filepath.Join(dir, "routing.yaml")
+		if err := os.WriteFile(filename, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, value := range []string{"direct", "proxy"} {
+			if err := setAtlasDefault(dir, value); err != nil {
+				t.Fatal(err)
+			}
+			got, err := config.LoadRules(filename)
+			if err != nil || got.Default != value {
+				t.Fatalf("reload %q: %#v %v", raw, got, err)
+			}
+			if strings.Contains(raw, "pools:") && len(got.Pools["default"].Servers) != 1 {
+				t.Fatal("lost pool")
+			}
+		}
+	}
+}
+
+func TestAtlasUpdateChannel(t *testing.T) {
+	dir := t.TempDir()
+	other := "stable"
+	if buildChannel() == "stable" {
+		other = "nightly"
+	}
+	for _, configured := range []string{"auto", buildChannel(), other} {
+		if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("auto_update:\n  channel: "+configured+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check, err := panelChannel(dir)
+		if err != nil || check != updateChannel(configured) {
+			t.Fatalf("check %q: %q, %v", configured, check, err)
+		}
+		flag, err := panelUpdateChannel(dir)
+		if err != nil || (configured == other && flag != other) || (configured != other && flag != "") {
+			t.Fatalf("install %q: %q, %v", configured, flag, err)
+		}
+	}
+}

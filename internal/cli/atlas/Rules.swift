@@ -38,7 +38,7 @@ extension AtlasView {
                     }
                     Spacer()
                 }.contentShape(Rectangle())
-            }
+            }.accessibilityValue(model.collapsed.contains(group.id) ? "Collapsed" : "Expanded")
             Button { model.editGroup(group.id) } label: {
                 Image(systemName: "ellipsis").frame(width: 32, height: 32).contentShape(Rectangle())
             }.accessibilityLabel("Edit group " + group.id).help("Edit group")

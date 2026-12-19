@@ -3831,9 +3831,12 @@ dependencies = [
 name = "proxy-router-atlas"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-channel",
+ "base64",
  "gpui",
  "gpui_platform",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "unicode-segmentation",
