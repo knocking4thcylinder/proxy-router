@@ -111,6 +111,7 @@ func runUpdate(want, channelFlag string, check, force, syncServices bool, client
 	case channel == update.NightlyChannel:
 		label = "nightly"
 	}
+	switchingChannel := explicitChannel && channel != buildChannel()
 	allowDowngrade := force || explicitChannel
 	cmp := update.Compare(target, current)
 	switch {
@@ -127,7 +128,7 @@ func runUpdate(want, channelFlag string, check, force, syncServices bool, client
 		return nil
 	case cmp < 0 && !allowDowngrade:
 		return fmt.Errorf("%s is older than this build (%s); use --force to downgrade", target, current)
-	case cmp == 0 && !force && !explicitChannel && !syncServices:
+	case cmp == 0 && !force && !switchingChannel && !syncServices:
 		if pinned {
 			fmt.Printf("already at %s\n", current)
 		} else {
