@@ -74,3 +74,45 @@ func TestPanelXAuthority(t *testing.T) {
 		})
 	}
 }
+
+func TestPreparePanelDisplay(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "xauth_kwin")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	plasma := []string{"DISPLAY=:0", "WAYLAND_DISPLAY=wayland-0", "XAUTHORITY=" + path}
+	stale := filepath.Join(dir, "previous-login")
+	for _, tc := range []struct {
+		name, display, wayland, auth        string
+		session                             []string
+		wantDisplay, wantAuth, wantPlatform string
+	}{
+		{"tray started outside Plasma", "", "", "", plasma, ":0", path, "x11"},
+		{"missing X display", "", "wayland-0", "", plasma, ":0", path, "x11"},
+		{"missing authority", ":0", "", "", plasma, ":0", path, "x11"},
+		{"stale authority", ":0", "", stale, plasma, ":0", path, "x11"},
+		{"working display", ":1", "", path, nil, ":1", path, "x11"},
+		{"different X display", ":1", "", "", plasma, ":1", "", "x11"},
+		{"different Wayland session", "", "wayland-1", "", plasma, "", "", ""},
+		{"Wayland only", "", "wayland-0", "", []string{"WAYLAND_DISPLAY=wayland-0"}, "", "", ""},
+		{"remote display", "", "", "", []string{"DISPLAY=localhost:10.0"}, "", "", ""},
+		{"no session", "", "", "", nil, "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DISPLAY", tc.display)
+			t.Setenv("WAYLAND_DISPLAY", tc.wayland)
+			t.Setenv("XAUTHORITY", tc.auth)
+			t.Setenv("FYNE_PLATFORM", "")
+			preparePanelDisplay(func() []string { return tc.session })
+			for key, want := range map[string]string{
+				"DISPLAY": tc.wantDisplay, "XAUTHORITY": tc.wantAuth,
+				"FYNE_PLATFORM": tc.wantPlatform, "WAYLAND_DISPLAY": tc.wayland,
+			} {
+				if got := os.Getenv(key); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+		})
+	}
+}

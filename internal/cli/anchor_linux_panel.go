@@ -29,26 +29,36 @@ const (
 // a Wayland window cannot be moved by the application, so the panel could
 // not anchor to the tray icon. Systems without XWayland keep the default.
 func preparePanelProcess() {
-	if display := os.Getenv("DISPLAY"); display != "" {
-		restorePanelXAuthority(display)
-		_ = os.Setenv("FYNE_PLATFORM", "x11")
-	}
+	preparePanelDisplay(panelSessionEnvironment)
 }
 
-// A tray that survives a Plasma logout can still receive clicks on the user
-// bus, but KWin replaces its Xauthority file at the next login. Repair only
-// a missing file in the panel child, before GLFW opens the display.
-func restorePanelXAuthority(display string) {
-	old := os.Getenv("XAUTHORITY")
-	if old == "" {
-		return
+func preparePanelDisplay(session func() []string) {
+	display, auth := os.Getenv("DISPLAY"), os.Getenv("XAUTHORITY")
+	_, err := os.Stat(auth)
+	missingAuth := auth == "" || os.IsNotExist(err)
+	if display == "" || missingAuth {
+		env := session()
+		if display == "" {
+			display = panelSessionDisplay(os.Getenv("WAYLAND_DISPLAY"), env)
+			if display == "" {
+				return
+			}
+			_ = os.Setenv("DISPLAY", display)
+		}
+		if path := panelXAuthority(display, env); missingAuth && path != "" {
+			_ = os.Setenv("XAUTHORITY", path)
+		}
 	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		return
-	}
+	_ = os.Setenv("FYNE_PLATFORM", "x11")
+}
+
+// A tray started outside Plasma can receive clicks over the user bus without
+// inheriting any display variables. KWin also replaces its authority file
+// after logout. Query the current session when launching the panel child.
+func panelSessionEnvironment() []string {
 	conn, err := dbus.SessionBus()
 	if err != nil {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -56,28 +66,38 @@ func restorePanelXAuthority(display string) {
 	var env []string
 	if err := manager.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0,
 		"org.freedesktop.systemd1.Manager", "Environment").Store(&env); err != nil {
-		return
+		return nil
 	}
-	if path := panelXAuthority(display, env); path != "" {
-		_ = os.Setenv("XAUTHORITY", path)
+	return env
+}
+
+// Only adopt a local X display for the same desktop session. A nested
+// Wayland compositor can share the user bus with the main desktop.
+func panelSessionDisplay(wayland string, env []string) string {
+	display := panelSessionValue(env, "DISPLAY")
+	current := panelSessionValue(env, "WAYLAND_DISPLAY")
+	if !strings.HasPrefix(display, ":") || (wayland != "" && wayland != current) {
+		return ""
 	}
+	return display
 }
 
 // Only use the session's authority file for the display it belongs to.
 func panelXAuthority(display string, env []string) string {
-	var current, path string
-	for _, entry := range env {
-		key, value, _ := strings.Cut(entry, "=")
-		switch key {
-		case "DISPLAY":
-			current = value
-		case "XAUTHORITY":
-			path = value
-		}
-	}
+	current := panelSessionValue(env, "DISPLAY")
+	path := panelSessionValue(env, "XAUTHORITY")
 	if current == display && path != "" {
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path
+		}
+	}
+	return ""
+}
+
+func panelSessionValue(env []string, name string) string {
+	for _, entry := range env {
+		if value, ok := strings.CutPrefix(entry, name+"="); ok {
+			return value
 		}
 	}
 	return ""
@@ -111,6 +131,7 @@ func activatePanelWindow() {
 	for _, win := range app.Driver().AllWindows() {
 		if dw, ok := win.(desktop.Window); ok {
 			dw.RequestAlwaysOnTop()
+			skipPanelTaskbar(win)
 		}
 	}
 }
