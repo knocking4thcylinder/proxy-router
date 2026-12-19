@@ -1,0 +1,280 @@
+use super::*;
+use crate::{
+    picker::{button, icon},
+    view::{MUTED, RELAY, row},
+};
+use serde_json::json;
+
+#[derive(Default)]
+pub struct Settings {
+    pub update: Option<String>,
+    copied: String,
+    reset: Option<Task<()>>,
+}
+
+pub fn option(label: &'static str, detail: impl Into<SharedString>) -> Stateful<Div> {
+    let glyph = match label {
+        "Files and logs" | "Config folder" => "folder",
+        "Traffic mode" | "Match" => "globe",
+        "Config file" | "Routing rules" | "Service log" | "Domains" => "document",
+        "Check for updates" | "Up to date" | "Update service" | "Install update" => "refresh",
+        _ => "direct",
+    };
+    button(label)
+        .child(icon(glyph, 17., MUTED))
+        .child(label)
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_right()
+                .truncate()
+                .text_size(px(12.))
+                .text_color(rgb(MUTED))
+                .child(detail.into()),
+        )
+        .child(div().text_color(rgb(MUTED)).child("›"))
+}
+pub fn commit(label: &'static str, enabled: bool) -> Stateful<Div> {
+    row()
+        .id(label)
+        .child(label)
+        .cursor_pointer()
+        .hover(|d| d.opacity(0.9))
+        .h(px(38.))
+        .bg(rgb(RELAY))
+        .text_color(rgb(0x1c1a26))
+        .justify_center()
+        .font_weight(FontWeight::BOLD)
+        .when(!enabled, |d| d.opacity(0.35).cursor_default())
+}
+
+impl Atlas {
+    fn setting(
+        &self,
+        title: &'static str,
+        detail: &str,
+        action: &'static str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        option(title, detail.to_owned()).when_else(
+            enabled,
+            |d| {
+                d.on_click(cx.listener(move |this, _, _, cx| {
+                    this.error.clear();
+                    match action {
+                        "modes" => this.page = Page::Mode,
+                        "files" => this.page = Page::Files,
+                        "install" => this.page = Page::Install,
+                        _ => this.action(json!({"Action":action}), cx),
+                    }
+                    cx.notify()
+                }))
+            },
+            |d| d.opacity(0.4).cursor_default(),
+        )
+    }
+    fn switch(
+        &self,
+        title: &'static str,
+        action: &'static str,
+        on: bool,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        button(title)
+            .child(icon(
+                if action == "auto" { "switch" } else { "power" },
+                18.,
+                MUTED,
+            ))
+            .h(px(if action == "auto" { 54. } else { 43. }))
+            .child(div().flex_1().child(title).when(action == "auto", |d| {
+                d.child(
+                    div()
+                        .text_color(rgb(MUTED))
+                        .text_size(px(11.))
+                        .child("Switch if the server stalls."),
+                )
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w(px(32.))
+                    .h(px(19.))
+                    .p(px(2.))
+                    .rounded_full()
+                    .bg(rgb(if on { RELAY } else { 0x50515c }))
+                    .when(on, |d| d.justify_end())
+                    .child(div().size(px(15.)).rounded_full().bg(white())),
+            )
+            .when_else(
+                enabled,
+                |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        this.action(json!({"Action":action,"Enabled":!on}), cx)
+                    }))
+                },
+                |d| d.opacity(0.4).cursor_default(),
+            )
+    }
+    pub fn settings_page(&self, cx: &mut Context<Self>) -> Div {
+        let s = &self.state;
+        let ready = !s.busy && !self.pending;
+        let mode = if s.tun { "All traffic" } else { "Proxy only" };
+        match self.page {
+            Page::Files => {
+                let mut page = self.sheet("Files and logs", cx);
+                for (title, detail, action) in [
+                    ("Routing rules", "Domain and IP", "rules"),
+                    ("Config file", "config.yaml", "config"),
+                    ("Service log", "proxy-router.log", "log"),
+                    ("Config folder", "", "folder"),
+                ] {
+                    page = page.child(self.setting(title, detail, action, !self.pending, cx))
+                }
+                page
+            }
+            Page::Mode => {
+                let mut page = self.sheet("Traffic mode", cx);
+                for (title, tun, hint) in [
+                    (
+                        "All traffic",
+                        true,
+                        "Use the tunnel for all apps. Rules take priority over the default server.",
+                    ),
+                    (
+                        "Proxy only",
+                        false,
+                        "Only apps configured to use the local proxy are routed. App rules pause.",
+                    ),
+                ] {
+                    page = page.child(
+                        button(title)
+                            .h(px(86.))
+                            .when(tun == s.tun, |d| d.bg(rgb(0x302e45)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().font_weight(FontWeight::BOLD).child(title))
+                                    .child(
+                                        div()
+                                            .mt(px(4.))
+                                            .text_size(px(12.))
+                                            .text_color(rgb(MUTED))
+                                            .child(hint),
+                                    ),
+                            )
+                            .when(tun == s.tun, |d| {
+                                d.child(div().text_color(rgb(RELAY)).child("✓"))
+                            })
+                            .when(ready && !s.foreground, |d| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.action(json!({"Action":"mode","Enabled":tun}), cx)
+                                }))
+                            }),
+                    );
+                }
+                page
+            }
+            Page::Install => {
+                let warning = "Installing a release replaces the dev build. It may restore the legacy panel and restart services.";
+                self.sheet("Install update", cx)
+                    .child(div().p(px(8.)).child(warning))
+                    .child(commit("Install update", ready).when(ready, |d| {
+                        d.on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.action(json!({"Action":"update"}), cx)
+                            }),
+                        )
+                    }))
+            }
+            _ => {
+                let mut list = div()
+                    .id("settings-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .child(self.setting("Traffic mode", mode, "modes", ready && !s.foreground, cx))
+                    .child(self.switch(
+                        "Auto-switch",
+                        "auto",
+                        s.auto,
+                        ready && !s.current.name.is_empty(),
+                        cx,
+                    ))
+                    .child(div().h(px(1.)).my(px(6.)).bg(rgba(0xffffff19)))
+                    .child(self.switch("Start tray at login", "login", s.login, !self.pending, cx))
+                    .child(self.setting("Files and logs", "", "files", true, cx));
+                if s.outdated && !s.foreground {
+                    list =
+                        list.child(self.setting("Update service", "Restart", "restart", ready, cx))
+                }
+                list = list.child(match self.settings.update.as_deref() {
+                    Some(version) if !version.is_empty() => {
+                        self.setting("Install update", version, "install", ready, cx)
+                    }
+                    value => self.setting(
+                        if value.is_some() {
+                            "Up to date"
+                        } else {
+                            "Check for updates"
+                        },
+                        "",
+                        "check",
+                        ready,
+                        cx,
+                    ),
+                });
+                if !s.addresses.is_empty() {
+                    list = list.child(
+                        row()
+                            .h(px(32.))
+                            .text_color(rgb(MUTED))
+                            .text_size(px(12.))
+                            .child("Local proxies"),
+                    );
+                    for (name, addr) in &s.addresses {
+                        let copied = self.settings.copied == *name;
+                        let (name, addr) = (name.clone(), addr.clone());
+                        list = list.child(
+                            button(SharedString::from(format!("copy-{name}")))
+                                .child(name.clone())
+                                .child(div().flex_1().truncate().text_right().child(addr.clone()))
+                                .child(if copied { "✓" } else { "⧉" })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(addr.clone()));
+                                    this.settings.copied = name.clone();
+                                    this.settings.reset = Some(cx.spawn(async move |this, cx| {
+                                        cx.background_executor()
+                                            .timer(std::time::Duration::from_millis(1500))
+                                            .await;
+                                        let _ = this.update(cx, |this, cx| {
+                                            this.settings.copied.clear();
+                                            cx.notify()
+                                        });
+                                    }));
+                                    cx.notify()
+                                })),
+                        );
+                    }
+                }
+                self.sheet("Settings", cx).child(list).child(
+                    row()
+                        .h(px(24.))
+                        .text_color(rgb(MUTED))
+                        .text_size(px(11.))
+                        .when(s.busy || self.pending, |d| {
+                            d.child(icon("ping", 15., RELAY)).child(if s.busy {
+                                s.status.clone()
+                            } else {
+                                "Working…".into()
+                            })
+                        }),
+                )
+            }
+        }
+    }
+}

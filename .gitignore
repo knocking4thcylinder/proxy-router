@@ -5,3 +5,4 @@
 *.log
 /log.txt
 /internal/cli/atlas/libAtlas.a
+/linux/atlas/target/

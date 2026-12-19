@@ -1,0 +1,79 @@
+{
+  "Revision": "demo",
+  "Icon": "on",
+  "Tun": true,
+  "Default": "proxy",
+  "Note": "4 rules live",
+  "Current": {
+    "Group": "Europe",
+    "Name": "Frankfurt"
+  },
+  "Servers": [
+    {
+      "Group": "Europe",
+      "Name": "Frankfurt",
+      "Label": "Frankfurt",
+      "Country": "Germany",
+      "Recent": 0,
+      "Flag": "🇩🇪",
+      "Latency": "21 ms"
+    },
+    {
+      "Group": "Europe",
+      "Name": "Amsterdam",
+      "Label": "Amsterdam",
+      "Country": "Netherlands",
+      "Recent": 1,
+      "Saved": true,
+      "Flag": "🇳🇱",
+      "Latency": "28 ms"
+    },
+    {
+      "Group": "Europe",
+      "Name": "Stockholm",
+      "Label": "Stockholm",
+      "Country": "Sweden",
+      "Recent": -1,
+      "Flag": "🇸🇪",
+      "Latency": "42 ms"
+    }
+  ],
+  "Rules": [
+    {
+      "Section": "Work",
+      "Title": "GitHub",
+      "Kind": "Services",
+      "Group": "Europe",
+      "Server": "Amsterdam",
+      "Key": "GitHub",
+      "Value": "GitHub"
+    },
+    {
+      "Section": "Work",
+      "Title": "Terminal",
+      "Kind": "CLI",
+      "Direct": true,
+      "Key": "process:konsole",
+      "Value": "konsole"
+    },
+    {
+      "Title": "Telegram",
+      "Kind": "Apps",
+      "Group": "Europe",
+      "Server": "Stockholm",
+      "Key": "process:telegram-desktop",
+      "Value": "telegram-desktop"
+    },
+    {
+      "Title": "Local network",
+      "Kind": "IP",
+      "Direct": true,
+      "Key": "ip:192.168.0.0/16",
+      "Value": "192.168.0.0/16"
+    }
+  ],
+  "Addresses": {
+    "HTTP": "127.0.0.1:8080",
+    "SOCKS": "127.0.0.1:1080"
+  }
+}

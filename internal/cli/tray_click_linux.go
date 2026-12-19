@@ -9,11 +9,13 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
+var trayMenuEvents bool
+
 // watchTrayClicks eavesdrops on the session bus for KDE's calls to this
 // process's StatusNotifierItem and records the last global click point.
 // The monitor connection is private: systray keeps using the shared one for
 // its own method calls. Setup runs before systray.Run so no click is missed.
-func watchTrayClicks() {
+func watchTrayClicks(dir string) {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tray click watcher: %v\n", err)
@@ -29,6 +31,9 @@ func watchTrayClicks() {
 	rules := []string{
 		"type='method_call',interface='org.kde.StatusNotifierItem',member='Activate'",
 		"type='method_call',interface='org.kde.StatusNotifierItem',member='ContextMenu'",
+	}
+	if trayMenuEvents {
+		rules = append(rules, "type='method_call',interface='com.canonical.dbusmenu',path='/StatusNotifierItem/menu',member='Event'")
 	}
 	if err := conn.BusObject().Call("org.freedesktop.DBus.Monitoring.BecomeMonitor", 0, rules, uint(0)).Err; err != nil {
 		fmt.Fprintf(os.Stderr, "tray click watcher: %v\n", err)
@@ -57,6 +62,12 @@ func watchTrayClicks() {
 			if !trayClickDestination(dest, name, owner) {
 				continue
 			}
+			if msg.Headers[dbus.FieldInterface].Value() == "com.canonical.dbusmenu" {
+				if command := trayMenuCommand(msg.Body); command != "" {
+					panelRequest(panelSocket(dir), command, nil)
+				}
+				continue
+			}
 			if len(msg.Body) < 2 {
 				continue
 			}
@@ -76,4 +87,18 @@ func watchTrayClicks() {
 // owning connection's unique name first.
 func trayClickDestination(dest, name, owner string) bool {
 	return dest == name || (owner != "" && dest == owner)
+}
+
+// Only the root menu owns the popup. Submenus open and close independently.
+func trayMenuCommand(body []any) string {
+	if len(body) < 2 || body[0] != int32(0) {
+		return ""
+	}
+	switch body[1] {
+	case "opened":
+		return "menu-open"
+	case "closed":
+		return "menu-close"
+	}
+	return ""
 }

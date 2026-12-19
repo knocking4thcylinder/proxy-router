@@ -29,3 +29,21 @@ func TestTrayClickDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestTrayMenuCommand(t *testing.T) {
+	for _, tc := range []struct {
+		body []any
+		want string
+	}{
+		{[]any{int32(0), "opened", nil, uint32(0)}, "menu-open"},
+		{[]any{int32(0), "closed"}, "menu-close"},
+		{[]any{int32(12), "closed"}, ""},
+		{[]any{int32(0), "clicked"}, ""},
+		{[]any{int32(0)}, ""},
+		{nil, ""},
+	} {
+		if got := trayMenuCommand(tc.body); got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.body, got, tc.want)
+		}
+	}
+}
