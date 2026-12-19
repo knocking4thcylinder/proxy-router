@@ -51,6 +51,9 @@ sudo pacman -S --needed base-devel pkgconf mesa wayland libx11 \
 For the opt-in [Linux Atlas prototype](linux/atlas/README.md), build the
 GPUI panel alongside the Go executable. A standalone demo uses sample data.
 
+The [WinUI 3 Atlas demo](windows/atlas/README.md) runs separately from the
+Windows CLI and uses the same sample data as the Linux demo.
+
 For the native Atlas panel on macOS 13 or later, build from the repository
 with Xcode command line tools installed. The release build uses the same
 script to link SwiftUI into the executable.
