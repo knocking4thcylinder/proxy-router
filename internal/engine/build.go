@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -447,6 +448,23 @@ func dedupe(s []string) []string {
 	return out
 }
 
+// Windows rejects loopback connections bound to a physical adapter. Only
+// omit the binding for a fixed local server, never a dynamic direct outbound.
+func loopbackServer(ob map[string]any) bool {
+	settings, _ := ob["settings"].(map[string]any)
+	address, _ := settings["address"].(string)
+	for _, key := range []string{"servers", "vnext"} {
+		if list, ok := settings[key].([]any); ok {
+			if len(list) != 1 || address != "" {
+				return false
+			}
+			server, _ := list[0].(map[string]any)
+			address, _ = server["address"].(string)
+		}
+	}
+	return net.ParseIP(address).IsLoopback()
+}
+
 // BindInterface makes outbounds open their sockets on iface, so they bypass
 // another VPN's tunnel (or, in TUN mode, our own). It overrides any
 // interface already set. Connections that dial through another outbound
@@ -467,6 +485,9 @@ func BindInterface(obs []map[string]any, iface string) []map[string]any {
 		}
 	}
 	for _, ob := range obs {
+		if runtime.GOOS == "windows" && loopbackServer(ob) {
+			continue
+		}
 		ss, _ := ob["streamSettings"].(map[string]any)
 		if ss == nil {
 			ss = map[string]any{}

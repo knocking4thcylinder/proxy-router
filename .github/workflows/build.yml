@@ -80,6 +80,27 @@ jobs:
             libxinerama-dev \
             libxxf86vm-dev
 
+      - uses: actions/setup-dotnet@v5
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish WinUI panel
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $rid = if ('${{ matrix.goarch }}' -eq 'arm64') { 'win-arm64' } else { 'win-x64' }
+          dotnet publish windows/atlas/Atlas.csproj -c Release -r $rid --self-contained false -o dist/atlas
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./windows/atlas/Bundle.ps1 -PublishDirectory dist/atlas -Destination internal/cli/atlas-winui.zip
+
+      - name: Test Windows bridge and packaged resources
+        if: matrix.name == 'windows-amd64'
+        shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+        run: go test -tags winui ./internal/cli ./internal/engine -run 'TestAtlas|TestWindowsTunnelConfig'
+
       - name: Build
         shell: bash
         env:
@@ -91,6 +112,9 @@ jobs:
         run: |
           mkdir -p dist
           build=(go build)
+          if [[ "$GOOS" == windows ]]; then
+            build+=(-tags winui)
+          fi
           if [[ "$GOOS" == darwin ]]; then
             build=(./build-macos.sh)
           fi
