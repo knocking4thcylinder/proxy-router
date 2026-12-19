@@ -73,12 +73,28 @@ jobs:
             libgl1-mesa-dev \
             libwayland-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcb1-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
             libx11-dev \
             libxcursor-dev \
             libxi-dev \
             libxrandr-dev \
             libxinerama-dev \
             libxxf86vm-dev
+          rustup update stable --no-self-update
+          rustup default stable
+          echo "RUST_VERSION=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_ENV"
+
+      - name: Cache Linux Atlas dependencies
+        if: runner.os == 'Linux'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            linux/atlas/target/release
+          key: atlas-${{ matrix.name }}-${{ env.RUST_VERSION }}-${{ hashFiles('linux/atlas/Cargo.lock', 'linux/atlas/Cargo.toml') }}
 
       - uses: actions/setup-dotnet@v5
         if: runner.os == 'Windows'
@@ -114,6 +130,9 @@ jobs:
           build=(go build)
           if [[ "$GOOS" == windows ]]; then
             build+=(-tags winui)
+          fi
+          if [[ "$GOOS" == linux ]]; then
+            build=(./build-linux.sh --test)
           fi
           if [[ "$GOOS" == darwin ]]; then
             build=(./build-macos.sh)

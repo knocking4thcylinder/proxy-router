@@ -345,6 +345,9 @@ fn main() {
                 eprintln!("Opening Atlas: {e:#}");
                 std::process::exit(1);
             }
+            if !demo {
+                println!("{}", serde_json::json!({"Action": "ready"}));
+            }
         })
         .detach();
         cx.activate(true);

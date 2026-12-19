@@ -29,27 +29,33 @@ protocol Xray supports works, not just the links above.
 
 ## Install
 
-The tray and the control panel are built by default when cgo is available
-(Linux and macOS). On Linux, install a C compiler and the OpenGL / Wayland
-(or X11) development headers.
+[Linux releases and nightlies](#install-a-release) include the Atlas tray
+panel in the executable. To build it from source, install Go, a recent
+stable Rust toolchain, and the development packages for your distribution.
 
 Debian / Ubuntu:
 
 ```sh
 sudo apt install build-essential pkg-config libgl1-mesa-dev libwayland-dev \
   libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev \
-  libxxf86vm-dev
+  libxxf86vm-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
+  libfontconfig1-dev libfreetype6-dev
 ```
 
 Arch / SteamOS:
 
 ```sh
 sudo pacman -S --needed base-devel pkgconf mesa wayland libx11 \
-  libxcursor libxi libxrandr libxinerama libxxf86vm
+  libxcursor libxi libxrandr libxinerama libxxf86vm libxkbcommon \
+  libxkbcommon-x11 libxcb fontconfig freetype2
 ```
 
-For the opt-in [Linux Atlas prototype](linux/atlas/README.md), build the
-GPUI panel alongside the Go executable. A standalone demo uses sample data.
+From the repository root, build the same single executable used for
+[Linux Atlas](linux/atlas/README.md) releases.
+
+```sh
+./build-linux.sh -o proxy-router .
+```
 
 The [WinUI 3 Atlas panel](windows/atlas/README.md) uses the Windows CLI
 for routing and rule validation. Use its standalone demo for sample data.
@@ -62,7 +68,9 @@ script to link SwiftUI into the executable.
 ./build-macos.sh -o proxy-router .
 ```
 
-For Linux or the legacy cross-platform panel on Mac, use Go directly.
+A Go-only build on Linux looks for `proxy-router-atlas` on `PATH` and
+falls back to the legacy panel if unavailable. On Mac it uses the legacy
+panel.
 
 ```sh
 go install github.com/knocking4thcylinder/proxy-router@latest
@@ -80,8 +88,8 @@ CGO_ENABLED=0 go install github.com/knocking4thcylinder/proxy-router@latest
 ### Build in Docker or Podman
 
 `Dockerfile` builds the Linux binary, panel included, and exports only the
-binary. Its build stage is Debian slim with a small Go toolchain; the final
-stage is `scratch`, so no distro is included in the output.
+binary. Its Debian build stage includes Rust and Go. The final stage is
+`scratch`, so no distro is included in the output.
 
 With Podman, writing straight to a directory on `PATH`:
 
@@ -100,7 +108,8 @@ proxy-router --version
 
 `--platform` defaults to the host architecture, so omit it when building for
 the machine you're on. The build image supplies the headers; the machine
-that runs the binary still needs Mesa and the Wayland/X11 runtime libraries.
+that runs the binary still needs a graphics driver, the Wayland/X11
+runtime libraries, libxcb, libxkbcommon and libxkbcommon-x11.
 
 The default builder is Debian slim because its older glibc keeps the binary
 portable. On Arch or SteamOS, `Containerfile.arch` builds with Arch packages
@@ -266,6 +275,9 @@ branches or tags produce downloadable workflow artifacts. Only a run on
 `master` whose commit still matches the branch tip can update the shared
 prerelease.
 
+Linux amd64 and arm64 nightlies embed Atlas. The installer and updater
+replace a single executable, keeping the panel and tray on the same build.
+
 Install a nightly once and automatic updates keep following the nightly
 channel, because the build remembers where it came from:
 
@@ -328,9 +340,9 @@ Run `proxy-router.exe panel` to open the WinUI 3 panel, or
 worker. Quitting the tray stops that worker. See the [Windows guide](windows/atlas/README.md)
 for runtime requirements, traffic modes and limitations.
 
-#### Atlas on macOS
+#### Atlas on Linux and macOS
 
-Click the menu bar icon to open Atlas. The large logo starts or stops
+Click the tray or menu bar icon to open Atlas. The large logo starts or stops
 the service. Click **Default server** to change where unmatched traffic
 goes. Search by name, country or subscription, star a server to save it,
 or use the waveform button to measure latency. **Fastest available**
@@ -359,7 +371,7 @@ configuration directory. Organizing rules leaves routing priority and
 the service configuration unchanged. Back up this file alongside
 `app-routes.json` to preserve the layout.
 
-#### Linux and legacy Mac panel
+#### Legacy panel on Linux and macOS
 
 Open the panel from the tray. The round button connects or disconnects.
 Use **Proxy** or **All traffic** to change mode. The settings button opens
@@ -507,9 +519,10 @@ Quitting the tray leaves the service running.
 - **Linux:** works on KDE Plasma (including the Steam Deck's desktop mode),
   XFCE, Cinnamon and others with StatusNotifierItem support; GNOME needs
   the *AppIndicator and KStatusNotifierItem Support* extension. The tray
-  icon needs no extra libraries. The control panel is built by default
-  when cgo is available and needs the headers listed under
-  [Install](#install); `CGO_ENABLED=0` builds without it.
+  icon needs no extra libraries. [Atlas](linux/atlas/README.md) is the
+  default panel. If it cannot open a window, the tray uses the legacy
+  panel and records the error in `panel.log`. A `CGO_ENABLED=0` build
+  omits the panel.
 - **macOS:** the menu bar icon and the control panel need cgo, so build on
   the Mac with Xcode's command line tools installed
   (`xcode-select --install`); a build without cgo still works, minus

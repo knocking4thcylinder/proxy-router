@@ -7,3 +7,6 @@ proxy-router
 proxy-router-*
 *.exe
 *.log
+
+linux/atlas/target
+internal/cli/atlas-linux.bin

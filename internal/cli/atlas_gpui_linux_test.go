@@ -1,10 +1,11 @@
-//go:build linux && cgo && gpui
+//go:build linux && cgo
 
 package cli
 
 import (
 	"bytes"
 	"encoding/json"
+	"os/exec"
 	"os/user"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestGPUIBridge(t *testing.T) {
 	requests <- []byte(`{"Action":"default","Direct":true}`)
 	close(requests)
 	var output bytes.Buffer
-	if err := p.serveGPUI(&output, nil, requests); err != nil {
+	if err := p.serveGPUI(&output, nil, requests, nil); err != nil {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(&output)
@@ -40,7 +41,7 @@ func TestGPUIRejectsUnsupportedActions(t *testing.T) {
 	requests := make(chan []byte, 1)
 	requests <- []byte(`{"Action":"unsupported"}`)
 	close(requests)
-	if err := p.serveGPUI(&bytes.Buffer{}, nil, requests); err == nil {
+	if err := p.serveGPUI(&bytes.Buffer{}, nil, requests, nil); err == nil {
 		t.Fatal("accepted unknown action")
 	}
 }
@@ -66,7 +67,7 @@ func TestGPUIAddRule(t *testing.T) {
 	requests <- request
 	close(requests)
 	var out bytes.Buffer
-	if err = p.serveGPUI(&out, nil, requests); err != nil {
+	if err = p.serveGPUI(&out, nil, requests, nil); err != nil {
 		t.Fatal(err)
 	}
 	d := json.NewDecoder(&out)
@@ -99,7 +100,7 @@ func TestGPUIEditAndGroupLifecycle(t *testing.T) {
 		in <- data
 		close(in)
 		var buf bytes.Buffer
-		if err = p.serveGPUI(&buf, nil, in); err != nil {
+		if err = p.serveGPUI(&buf, nil, in, nil); err != nil {
 			t.Fatal(err)
 		}
 		dec := json.NewDecoder(&buf)
@@ -184,7 +185,7 @@ func TestGPUISettings(t *testing.T) {
 	in <- data
 	close(in)
 	var out bytes.Buffer
-	if err := p.serveGPUI(&out, nil, in); err != nil {
+	if err := p.serveGPUI(&out, nil, in, nil); err != nil {
 		t.Fatal(err)
 	}
 	after, err := p.atlasState()
@@ -193,5 +194,21 @@ func TestGPUISettings(t *testing.T) {
 	}
 	if after.Auto || after.Tun == before.Tun || after.Connected || after.Current != before.Current {
 		t.Fatalf("unexpected settings response %s", out.String())
+	}
+}
+
+func TestGPUIStartup(t *testing.T) {
+	for _, response := range []string{"", `{"Action":"power"}`, `{"Action":"ready"}`} {
+		cmd := exec.Command("sh", "-c", `read -r initial && test "$initial" = '{}' && echo "$1"`, "panel", response)
+		input, _, err := startGPUI(cmd, []byte("{}"))
+		if err == nil {
+			input.Close()
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if (err == nil) != (response == `{"Action":"ready"}`) {
+			t.Fatalf("startup with %q: %v", response, err)
+		}
 	}
 }
