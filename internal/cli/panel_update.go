@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"context"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -22,22 +21,6 @@ type panelRelease struct {
 
 func (r panelRelease) due() bool {
 	return !r.checking && update.IsRelease(version()) && time.Since(r.checked) >= 15*time.Minute
-}
-
-func panelLatest(client *update.Client, channel string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	var rel *update.Release
-	var err error
-	if channel == update.NightlyChannel {
-		rel, err = client.Nightly(ctx)
-	} else {
-		rel, err = client.Latest(ctx)
-	}
-	if err != nil {
-		return ""
-	}
-	return rel.Version()
 }
 
 func (p *panel) checkRelease() {

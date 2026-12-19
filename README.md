@@ -51,8 +51,8 @@ sudo pacman -S --needed base-devel pkgconf mesa wayland libx11 \
 For the opt-in [Linux Atlas prototype](linux/atlas/README.md), build the
 GPUI panel alongside the Go executable. A standalone demo uses sample data.
 
-The [WinUI 3 Atlas demo](windows/atlas/README.md) runs separately from the
-Windows CLI and uses the same sample data as the Linux demo.
+The [WinUI 3 Atlas panel](windows/atlas/README.md) uses the Windows CLI
+for routing and rule validation. Use its standalone demo for sample data.
 
 For the native Atlas panel on macOS 13 or later, build from the repository
 with Xcode command line tools installed. The release build uses the same
@@ -128,8 +128,9 @@ verifies `SHA256SUMS` and puts the binary in `~/.local/bin`.
 
 For Windows, download the matching `.zip` from the
 [release](https://github.com/knocking4thcylinder/proxy-router/releases/latest)
-and extract it. Windows builds are CLI-only: the tray and panel need Linux
-or macOS.
+and extract it. Builds that include Atlas support `proxy-router.exe panel`
+and `proxy-router.exe tray`. See the [Windows runtime and Wintun
+requirements](windows/atlas/README.md).
 
 Pushing a `v*` tag builds all five targets and publishes the archives,
 `install.sh`, and `SHA256SUMS`. Pushes to `master` (and a daily run) publish
@@ -300,9 +301,8 @@ auto_update:
   channel: auto   # auto, stable, or nightly
 ```
 
-Windows builds are CLI-only: update them with `proxy-router update` (or
-download a new `.zip`). The installer and `install.sh` aren't needed after
-the first install.
+On Windows, use **Settings → Check for updates** or `proxy-router update`.
+Quit and reopen the tray to use the updated panel.
 
 ## Tray icon
 
@@ -320,6 +320,13 @@ or waiting for the network, and a badge when the configuration or service
 status cannot be read. Hover over it to see the status and server.
 
 ### Control panel
+
+#### Atlas on Windows
+
+Run `proxy-router.exe panel` to open the WinUI 3 panel, or
+`proxy-router.exe tray` to start it hidden. The tray owns its routing
+worker. Quitting the tray stops that worker. See the [Windows guide](windows/atlas/README.md)
+for runtime requirements, traffic modes and limitations.
 
 #### Atlas on macOS
 
@@ -832,6 +839,9 @@ silently accepts things like a reversed range and then does nothing.
 `listen:`.
 
 ## TUN mode
+
+The following service instructions apply to Linux and macOS. For Windows
+use [All traffic in Atlas](windows/atlas/README.md).
 
 ```sh
 proxy-router start --tun         # background service (asks for sudo)

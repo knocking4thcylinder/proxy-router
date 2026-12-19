@@ -42,16 +42,37 @@ internal static class AtlasMap
     private static EllipseGeometry Dot(double x, double y, double radius) =>
         new() { Center = new Point(x, y), RadiusX = radius, RadiusY = radius };
 
-    public static FrameworkElement Draw(string? city, bool connected)
+    private static readonly (string City, string Flag, int X, int Y)[] Places =
+    [
+        ("Frankfurt", "🇩🇪", 170, 146),
+        ("Amsterdam", "🇳🇱", 153, 129),
+        ("Warsaw", "🇵🇱", 228, 132),
+        ("Paris", "🇫🇷", 138, 152),
+        ("Stockholm", "🇸🇪", 221, 77),
+        ("Helsinki", "🇫🇮", 252, 65),
+        ("London", "🇬🇧", 116, 121),
+        ("Vienna", "🇦🇹", 201, 164),
+        ("Zurich", "🇨🇭", 166, 173),
+        ("Madrid", "🇪🇸", 80, 232),
+        ("Milan", "🇮🇹", 175, 186),
+        ("Berlin", "", 195, 126),
+        ("Prague", "🇨🇿", 196, 146),
+        ("Riga", "🇱🇻", 243, 97),
+        ("Tallinn", "🇪🇪", 250, 83),
+        ("Vilnius", "🇱🇹", 250, 111),
+    ];
+
+    public static FrameworkElement Draw(Server? server, bool connected)
     {
-        var (ox, oy) = city switch
-        {
-            "Frankfurt" => (170, 146), "Amsterdam" => (153, 129), "Stockholm" => (221, 77), _ => (183, 120)
-        };
+        var words = System.Text.RegularExpressions.Regex.Split(server?.Label ?? "", @"[^\p{L}]+");
+        var pin = Places.FirstOrDefault(p => words.Contains(p.City, StringComparer.OrdinalIgnoreCase));
+        if (pin.City == null && !string.IsNullOrEmpty(server?.Flag))
+            pin = Places.FirstOrDefault(p => p.Flag == server.Flag);
+        var (ox, oy) = pin.City == null ? (183, 120) : (pin.X, pin.Y);
         var layer = new Microsoft.UI.Xaml.Controls.Grid
         {
             Width = 141, Height = 112, HorizontalAlignment = HorizontalAlignment.Right,
-            IsHitTestVisible = false, Opacity = connected ? 0.74 : 0.18
+            IsHitTestVisible = false, Opacity = connected ? 0.92 : 0.23
         };
         var dots = new GeometryGroup();
         const double scale = 141.0 / 265;
@@ -60,19 +81,19 @@ internal static class AtlasMap
         {
             double left = (x + 167 - ox) * scale, top = (y + 129 - oy) * scale;
             if (left is < 8 or > 140 || top is < 1 or > 111) continue;
-            if (Coast.Any(p => Inside(p, x, y))) dots.Children.Add(Dot(left, top, 0.78));
+            if (Coast.Any(p => Inside(p, x, y))) dots.Children.Add(Dot(left, top, 0.72));
         }
         var fade = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
-        fade.GradientStops.Add(new() { Color = Color.FromArgb(0, 137, 129, 201), Offset = 0 });
-        fade.GradientStops.Add(new() { Color = Color.FromArgb(255, 137, 129, 201), Offset = 0.65 });
+        fade.GradientStops.Add(new() { Color = Color.FromArgb(0, 137, 129, 201), Offset = 0.06 });
+        fade.GradientStops.Add(new() { Color = Color.FromArgb(255, 137, 129, 201), Offset = 0.60 });
         layer.Children.Add(new ShapePath { Data = dots, Fill = fade });
-        if (city != null)
+        if (pin.City != null)
         {
-            foreach (int radius in new[] { 10, 6, 3 })
+            foreach (double radius in new[] { 10.1, 5.85, 3.72 })
                 layer.Children.Add(new ShapePath
                 {
                     Data = Dot(167 * scale, 129 * scale, radius),
-                    Fill = new SolidColorBrush(radius == 3 ? Colors.White : Color.FromArgb(95, 169, 155, 255))
+                    Fill = new SolidColorBrush(radius < 4 ? Colors.White : radius < 7 ? Color.FromArgb(107, 153, 138, 255) : Color.FromArgb(48, 180, 165, 255))
                 });
         }
         return layer;

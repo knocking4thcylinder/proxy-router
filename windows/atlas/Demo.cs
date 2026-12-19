@@ -2,36 +2,76 @@ using System.Text.Json;
 
 namespace Atlas;
 
-internal sealed record Target(string Group, string Name);
-internal sealed record Server(string Group, string Name, string Label, string Country, string Latency)
-{
-    public Target Id => new(Group, Name);
-    public bool Matches(string query) => query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-        .All(word => $"{Label} {Group} {Country}".Contains(word, StringComparison.OrdinalIgnoreCase));
-}
-
-internal sealed record Rule(string Title, string Kind, string Section = "", string Alias = "",
-    string Group = "", string Server = "", bool Direct = false)
-{
-    public string Name => string.IsNullOrWhiteSpace(Alias) ? Title : Alias;
-    public Target? Destination => Direct ? null : new(Group, Server);
-}
-
+// Demo changes stay in this process and never launch the CLI.
 internal sealed class Demo
 {
-    public required Target Current { get; set; }
-    public required Server[] Servers { get; init; }
-    public required List<Rule> Rules { get; init; }
-    public required Dictionary<string, string> Addresses { get; init; }
-    public required bool Tun { get; set; }
-    public bool Connected { get; set; } = true;
-    public bool Direct { get; set; }
-    public bool Auto { get; set; }
-    public Target? Route => Direct ? null : Current;
+    private readonly Snapshot state;
+    private readonly Dictionary<string, string[]> domains = new()
+    {
+        ["GitHub"] = ["github.com", "githubusercontent.com"], ["YouTube"] = ["youtube.com", "googlevideo.com"],
+        ["Telegram"] = ["telegram.org", "t.me"], ["Discord"] = ["discord.com"]
+    };
 
-    public static Demo Load()
+    public Demo()
     {
         using var stream = typeof(Demo).Assembly.GetManifestResourceStream("demo.json")!;
-        return JsonSerializer.Deserialize<Demo>(stream)!;
+        state = JsonSerializer.Deserialize<Snapshot>(stream)!;
+        state.Connected = true;
+    }
+
+    private static Rule Match(Request q)
+    {
+        string prefix = q.Kind switch { "IP" => "ip:", "Preset" => "", "Services" => "domain:", _ => "process:" };
+        return new(prefix + q.Value, q.Value, q.Kind == "Preset" ? "Services" : q.Kind, q.Value);
+    }
+
+    public object? Run(Request q)
+    {
+        var rules = state.Rules;
+        switch (q.Action)
+        {
+            case "state":
+                state.Icon = state.Connected ? "on" : "off";
+                state.Note = !state.Connected ? "Disconnected" : state.Tun ? $"{rules.Count} rules live" : "Proxy only · Rules paused";
+                return state;
+            case "power": state.Connected = !state.Connected; break;
+            case "mode": state.Tun = q.Enabled; break;
+            case "auto": state.Auto = q.Enabled; break;
+            case "catalog": return domains;
+            case "apps": return new[] { new ProgramMatch("Telegram", "telegram.exe"), new ProgramMatch("Edge", "msedge.exe") };
+            case "commands": return new[] { new ProgramMatch("curl", @"C:\Windows\System32\curl.exe") };
+            case "validate": return Match(q);
+            case "delete": rules.RemoveAll(r => r.Key == q.Key); break;
+            case "save":
+                var rule = q.Kind == "" ? rules.Single(r => r.Key == q.Key) : Match(q);
+                rules.RemoveAll(r => r.Key == q.Key);
+                rules.Add(rule with { Alias = q.Alias, Section = q.Section, Group = q.Group, Server = q.Name, Direct = q.Direct });
+                break;
+            case "section":
+            case "sectionTarget":
+                for (int i = 0; i < rules.Count; i++)
+                    if (rules[i].Section == q.PreviousSection)
+                        rules[i] = q.Action == "section" ? rules[i] with { Section = q.Section } :
+                            rules[i] with { Group = q.Group, Server = q.Name, Direct = q.Direct };
+                break;
+            case "default": state.Default = "direct"; break;
+            case "fastest":
+            case "select":
+                state.Default = "proxy";
+                state.Current = q.Action == "fastest" ? state.Servers[0].Id : new(q.Group, q.Name);
+                for (int i = 0; i < state.Servers.Length; i++)
+                {
+                    var item = state.Servers[i];
+                    state.Servers[i] = item with { Recent = item.Id == state.Current ? 0 : item.Recent < 0 ? -1 : item.Recent + 1 };
+                }
+                break;
+            case "favorite":
+                int index = Array.FindIndex(state.Servers, s => s.Id == new Target(q.Group, q.Name));
+                state.Servers[index] = state.Servers[index] with { Saved = q.Enabled };
+                break;
+            case "ping": break;
+            default: throw new InvalidOperationException("Open the live panel for this action.");
+        }
+        return null;
     }
 }

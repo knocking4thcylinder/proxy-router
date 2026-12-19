@@ -11,41 +11,173 @@ using Windows.UI;
 
 namespace Atlas;
 
-internal sealed class AtlasWindow : Window
+internal sealed partial class AtlasWindow : Window
 {
-    private readonly Demo demo = Demo.Load();
+    private Snapshot data = new();
+    private readonly Router router;
+    private readonly Tray? tray;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly TextBlock notice = Text("", 12, 0xffaaa8);
+    private readonly StackPanel surface = new() { VerticalAlignment = VerticalAlignment.Top, Background = Brush(0x1c1d23), CornerRadius = new(16) };
+    private bool pending, refreshing, closed;
+    private long dismissed;
+    private string? lastSnapshot;
     private readonly Grid root = new() { Background = Brush(0x1c1d23), RequestedTheme = ElementTheme.Dark };
     private readonly HashSet<string> folded = [];
     private Action? back;
     private const uint Ink = 0xf4f4fa, Muted = 0xacacbc, Relay = 0xaba5ff;
 
-    public AtlasWindow()
+    public AtlasWindow(Router session)
     {
-        Title = "Proxy Router Atlas · Demo";
+        router = session;
+        Title = router.Preview ? "Proxy Router Atlas · Demo" : "Proxy Router";
         Content = root;
+        notice.TextWrapping = TextWrapping.Wrap;
+        notice.Margin = new(12, 4, 12, 10);
+        notice.Visibility = Visibility.Collapsed;
+        surface.Children.Add(notice);
+        root.Children.Add(new ScrollViewer { Content = surface, VerticalContentAlignment = VerticalAlignment.Top, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollMode = ScrollMode.Disabled });
+        if (!router.Preview)
+            root.Children.Add(new Border { CornerRadius = new(20), BorderThickness = new(1),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)), IsHitTestVisible = false });
         if (AppWindow.Presenter is OverlappedPresenter frame)
-            frame.IsMaximizable = false;
+        {
+            frame.IsMaximizable = frame.IsResizable = false;
+            if (!router.Preview)
+            {
+                frame.SetBorderAndTitleBar(false, false);
+                AppWindow.IsShownInSwitchers = false;
+            }
+        }
+        if (!router.Preview)
+        {
+            tray = new Tray(Toggle, Reveal, Power, () => { Reveal(); Settings(); }, Close);
+            Activated += (_, e) =>
+            {
+                if (e.WindowActivationState == WindowActivationState.Deactivated && !pending && !closed) Hide();
+            };
+        }
+        Closed += (_, _) => { closed = true; timer.Stop(); tray?.Dispose(); };
         root.KeyDown += (_, e) =>
         {
-            if (e.Key != VirtualKey.Escape) return;
+            if (e.Key != VirtualKey.Escape || pending) return;
             e.Handled = true;
-            if (back is null) Close(); else back();
+            if (back != null) back(); else if (router.Preview) Close(); else Hide();
         };
+        surface.Loaded += (_, _) => Resize();
+        surface.SizeChanged += (_, e) => { if (e.PreviousSize.Height != e.NewSize.Height) Resize(); };
+        timer.Tick += (_, _) => Poll();
+        timer.Start();
         Home();
+        Poll();
     }
 
-    private void Resize(StackPanel body)
+    private void Hide()
     {
-        if (body.XamlRoot is null || body.ActualHeight <= 0) return;
-        var scale = body.XamlRoot.RasterizationScale;
-        var height = Math.Clamp(body.ActualHeight, 340, 580);
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Round(340 * scale), (int)Math.Ceiling(height * scale)));
+        if (!AppWindow.IsVisible) return;
+        dismissed = Environment.TickCount64;
+        AppWindow.Hide();
     }
+
+    private void Toggle()
+    {
+        if (AppWindow.IsVisible) Hide();
+        else if (Environment.TickCount64 - dismissed > 400) Reveal();
+    }
+
+    private Windows.Graphics.PointInt32? anchor;
+    public void Reveal()
+    {
+        if (closed) return;
+        if (!router.Preview)
+        {
+            var point = System.Windows.Forms.Cursor.Position;
+            anchor = new(point.X, point.Y);
+        }
+        if (!pending && !AppWindow.IsVisible && back != null) Home();
+        AppWindow.Show();
+        Activate();
+        Resize();
+        Poll();
+    }
+
+    private void Resize()
+    {
+        if (closed || surface.XamlRoot == null || !AppWindow.IsVisible) return;
+        double scale = surface.XamlRoot.RasterizationScale;
+        var height = Math.Clamp(surface.ActualHeight, 174, 580);
+        AppWindow.ResizeClient(new SizeInt32((int)Math.Round(340 * scale), (int)Math.Ceiling(height * scale)));
+        RoundPanel(scale);
+        if (anchor is not { } point) return;
+        var area = DisplayArea.GetFromPoint(point, DisplayAreaFallback.Nearest).WorkArea;
+        int w = AppWindow.Size.Width, h = AppWindow.Size.Height;
+        int top = point.Y > area.Y + area.Height / 2 ? point.Y - h - 8 : point.Y + 8;
+        AppWindow.Move(new PointInt32(Math.Clamp(point.X - w / 2, area.X, area.X + Math.Max(0, area.Width - w)),
+            Math.Clamp(top, area.Y, area.Y + Math.Max(0, area.Height - h))));
+    }
+
+    private void Message(string text)
+    {
+        notice.Text = text;
+        notice.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void Poll()
+    {
+        if (pending || refreshing || closed) return;
+        refreshing = true;
+        try
+        {
+            var snapshot = await router.Refresh();
+            if (closed || pending) return;
+            var key = System.Text.Json.JsonSerializer.Serialize(snapshot);
+            if (lastSnapshot == key) return;
+            lastSnapshot = key;
+            data = snapshot;
+            tray?.Update(data, false);
+            if (back == null) Home();
+        }
+        catch (Exception ex) { if (!closed) { lastSnapshot = null; Message(ex.Message); } }
+        finally { refreshing = false; }
+    }
+
+    private static void BlockInput(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e) => e.Handled = true;
+
+    private async void Perform(Func<Task> work, string status = "Working…")
+    {
+        if (pending || closed) return;
+        pending = true;
+        root.IsHitTestVisible = false;
+        root.PreviewKeyDown += BlockInput;
+        tray?.Update(data, true);
+        Message(status);
+        try { await work(); if (!closed && notice.Text == status) Message(data.Problem); }
+        catch (Exception ex)
+        {
+            if (!closed) { if (!AppWindow.IsVisible) Reveal(); Message(ex.Message); }
+        }
+        finally
+        {
+            pending = false;
+            if (!closed) { root.PreviewKeyDown -= BlockInput; root.IsHitTestVisible = true; tray?.Update(data, false); }
+        }
+    }
+
+    private void Change(Request q, Action done, string status = "Saving…") => Perform(async () =>
+    {
+        await router.Change(q, data);
+        data = await router.Refresh();
+        lastSnapshot = System.Text.Json.JsonSerializer.Serialize(data);
+        if (!closed) done();
+    }, status);
+
+    private void Power() => Change(new("power"), Home, data.Connected ? "Disconnecting…" : "Connecting…");
 
     private static SolidColorBrush Brush(uint rgb) =>
         new(Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
 
-    private static TextBlock Text(string text, double size = 13, uint color = Ink) => new()
+    private static TextBlock Text(string text, double size = 14, uint color = Ink) => new()
     {
         Text = text, FontSize = size, Foreground = Brush(color),
         VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
@@ -57,15 +189,27 @@ internal sealed class AtlasWindow : Window
         {
             Content = content, CornerRadius = new(10), Padding = new(8, 4, 8, 4), MinHeight = 43,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = selected ? Brush(0x36344e) : new SolidColorBrush(Colors.Transparent),
+            Background = selected ? Brush(0x302e45) : new SolidColorBrush(Colors.Transparent),
             BorderThickness = new(0)
         };
+        button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Color.FromArgb(17, 255, 255, 255));
+        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => click();
         return button;
     }
 
-    private static Button Row(string glyph, string title, string detail, Action click, bool selected = false)
+    private static Image? Flag(Server? server)
+    {
+        if (server?.Flag.Length != 4) return null;
+        var code = string.Concat(server.Flag.EnumerateRunes().Select(r => (char)('a' + r.Value - 0x1f1e6)));
+        if (code.Length != 2 || code.Any(c => c < 'a' || c > 'z')) return null;
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Flags", code + ".png");
+        if (!File.Exists(path)) return null;
+        return new Image { Width = 17, Height = 17, Source = new BitmapImage(new Uri(path)) };
+    }
+
+    private static Button Row(string glyph, string title, string detail, Action click, bool selected = false, Server? server = null)
     {
         var grid = new Grid { ColumnSpacing = 9 };
         grid.ColumnDefinitions.Add(new() { Width = new(18) });
@@ -76,7 +220,7 @@ internal sealed class AtlasWindow : Window
         value.MaxWidth = 128;
         Grid.SetColumn(label, 1);
         Grid.SetColumn(value, 2);
-        grid.Children.Add(new FontIcon { Glyph = glyph, FontSize = 15, Foreground = Brush(selected ? Relay : Muted) });
+        grid.Children.Add((UIElement?)Flag(server) ?? new FontIcon { Glyph = glyph, FontSize = 15, Foreground = Brush(selected ? Relay : Muted) });
         grid.Children.Add(label);
         grid.Children.Add(value);
         return ButtonFor(grid, $"{title} {detail}", click, selected);
@@ -85,175 +229,285 @@ internal sealed class AtlasWindow : Window
     private void Show(StackPanel body, Action? previous = null)
     {
         back = previous;
-        root.Children.Clear();
-        body.VerticalAlignment = VerticalAlignment.Top;
-        body.Loaded += (_, _) => Resize(body);
-        body.SizeChanged += (_, e) =>
-        {
-            if (e.PreviousSize.Height != e.NewSize.Height) Resize(body);
-        };
-        root.Children.Add(new ScrollViewer
-        {
-            Content = body,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            HorizontalScrollMode = ScrollMode.Disabled
-        });
+        if (surface.Children.Count > 1) surface.Children.RemoveAt(0);
+        surface.Children.Insert(0, body);
+        ((ScrollViewer)root.Children[0]).ChangeView(null, 0, null, true);
+        Message(data.Problem);
     }
 
-    private StackPanel Sheet(string title, Action previous)
+    private StackPanel Sheet(string title, Action previous, FrameworkElement? accessory = null)
     {
-        var body = new StackPanel { Padding = new(12), Spacing = 6 };
-        body.Children.Add(Row("\uE72B", title, "", previous));
+        var body = new StackPanel { Padding = new(13), Spacing = 5 };
+        var label = Text(title, 18);
+        label.FontWeight = Semibold;
+        var backButton = IconButton("\uE76B", "Back", previous);
+        backButton.Width = 30;
+        var header = new Grid { Height = 32, ColumnSpacing = 8 };
+        header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new());
+        header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Grid.SetColumn(label, 1);
+        header.Children.Add(backButton);
+        header.Children.Add(label);
+        if (accessory != null)
+        {
+            Grid.SetColumn(accessory, 2);
+            header.Children.Add(accessory);
+        }
+        ToolTipService.SetToolTip(label, title);
+        body.Children.Add(header);
         Show(body, previous);
         return body;
     }
 
+    private static Grid Pair(FrameworkElement main, FrameworkElement side)
+    {
+        var grid = new Grid { ColumnSpacing = 4 };
+        grid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Grid.SetColumn(side, 1);
+        grid.Children.Add(main);
+        grid.Children.Add(side);
+        return grid;
+    }
+
+    private static Button IconButton(string glyph, string name, Action action, bool active = false)
+    {
+        var button = ButtonFor(new FontIcon { Glyph = glyph, FontSize = 16, Foreground = Brush(active ? Relay : Muted) }, name, action);
+        button.Width = button.Height = button.MinHeight = 32;
+        button.Padding = new(0);
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        ToolTipService.SetToolTip(button, name);
+        return button;
+    }
+
+    private static TextBlock Hint(string text)
+    {
+        var block = Text(text, 12, Muted);
+        block.TextWrapping = TextWrapping.Wrap;
+        block.Margin = new(8, 3, 8, 3);
+        return block;
+    }
+
     private Grid Header()
     {
-        var header = new Grid { Height = 112, Background = Brush(0x232332) };
-        header.Children.Add(AtlasMap.Draw(demo.Route?.Name, demo.Connected));
-        var state = demo.Connected ? "on" : "off";
-        var image = new Image
+        var background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
+        background.GradientStops.Add(new() { Color = Color.FromArgb(255, 34, 34, 44), Offset = 0 });
+        background.GradientStops.Add(new() { Color = Color.FromArgb(255, 39, 38, 68), Offset = 1 });
+        var header = new Grid { Height = 112, Background = background };
+        header.Children.Add(AtlasMap.Draw(data.Find(data.Route), data.Icon == "on"));
+        bool on = data.Icon == "on";
+        var face = new Grid { Width = 76, Height = 76, CornerRadius = new(23) };
+        var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+        gradient.GradientStops.Add(new() { Color = Brush(0xc7c3ff).Color, Offset = 0 });
+        gradient.GradientStops.Add(new() { Color = Brush(Relay).Color, Offset = 0.55 });
+        gradient.GradientStops.Add(new() { Color = Brush(0x9d97f6).Color, Offset = 1 });
+        face.Background = on ? gradient : Brush(0x181920);
+        if (data.Icon == "waiting") face.Children.Add(new ProgressRing { Width = 24, Height = 24, IsActive = true });
+        else
         {
-            Width = 48, Height = 48, HorizontalAlignment = HorizontalAlignment.Center,
-            Source = new SvgImageSource(new Uri($"ms-appx:///Assets/{state}-template.svg"))
-        };
-        var power = ButtonFor(image, demo.Connected ? "Disconnect" : "Connect", () =>
-        {
-            demo.Connected = !demo.Connected;
-            Home();
-        });
+            var state = on ? "on" : "off";
+            face.Children.Add(new BitmapIcon
+            {
+                Width = 48, Height = 48, Foreground = Brush(on ? 0x1c1a26 : Muted),
+                UriSource = new Uri($"ms-appx:///Assets/{state}-template.png")
+            });
+        }
+        var power = ButtonFor(face, data.Connected ? "Disconnect" : "Connect", Power);
+        power.IsEnabled = router.Preview || (!data.Connected || router.OwnsWorker) && lastSnapshot != null;
+        power.Padding = new(0);
         power.Width = power.Height = 76;
-        power.Margin = new(14, 0, 0, 0);
+        power.Margin = new(19, 0, 0, 0);
         power.HorizontalAlignment = HorizontalAlignment.Left;
         power.CornerRadius = new(23);
-        power.Background = Brush(demo.Connected ? Relay : 0x777785);
         header.Children.Add(power);
-        var route = demo.Route?.Name ?? "Direct";
-        var name = Text(route + "  ⌄", 19);
-        name.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-        var note = !demo.Connected ? "Disconnected" : demo.Tun ? $"{demo.Rules.Count} rules live" : "Proxy only · Apps paused";
+        var route = data.Label(data.Route);
+        var name = Text(route, 18);
+        name.MaxLines = 2;
+        name.TextWrapping = TextWrapping.Wrap;
+        name.FontWeight = Semibold;
+        var routeName = new Grid { ColumnSpacing = 5, HorizontalAlignment = HorizontalAlignment.Left };
+        var flag = data.Route == null ? Symbol("\uE72A", 14, Relay) : (UIElement?)Flag(data.Find(data.Route));
+        if (flag != null)
+        {
+            routeName.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            routeName.Children.Add(flag);
+        }
+        var arrow = Symbol("\uE70D", 10, Relay);
+        Grid.SetColumn(name, routeName.ColumnDefinitions.Count);
+        routeName.ColumnDefinitions.Add(new());
+        Grid.SetColumn(arrow, routeName.ColumnDefinitions.Count);
+        routeName.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        routeName.Children.Add(name);
+        routeName.Children.Add(arrow);
+        var note = Text(data.Note, 12, Muted);
+        note.MaxLines = 2;
+        note.TextWrapping = TextWrapping.Wrap;
         var picker = ButtonFor(new StackPanel
         {
-            Spacing = 3, Children = { Text("Default route", 12, Muted), name, Text(note, 12, Muted) }
-        }, $"Default route {route}", () => Pick(demo.Route, target =>
-        {
-            demo.Direct = target is null;
-            if (target is not null) demo.Current = target;
-            Home();
-        }, Home));
-        picker.Margin = new(94, 0, 46, 0);
+            Spacing = 4, Children = { Text("Default route", 12, Muted), routeName, note }
+        }, $"Default route {route}", () => Pick(data.Route, target =>
+            Change(new Request(target == null ? "default" : "select").WithTarget(target), Home), Home, true));
+        picker.Padding = new(0);
+        picker.Margin = new(110, 0, 54, 0);
         header.Children.Add(picker);
-        var settings = ButtonFor(new FontIcon { Glyph = "\uE713", FontSize = 17 }, "Settings", Settings);
+        var settings = IconButton("\uE713", "Settings", Settings);
         settings.HorizontalAlignment = HorizontalAlignment.Right;
         settings.VerticalAlignment = VerticalAlignment.Top;
-        settings.Margin = new(0, 5, 6, 0);
+        settings.Margin = new(0, 11, 9, 0);
+        settings.Content = Symbol("\uE713", 18, Ink);
+        settings.CornerRadius = new(16);
+        settings.Background = new SolidColorBrush(Color.FromArgb(61, 0, 0, 0));
         header.Children.Add(settings);
         return header;
     }
 
     private void Home()
     {
+        var header = Header();
         var body = new StackPanel();
-        body.Children.Add(Header());
-        var rows = new StackPanel { Padding = new(10, 6, 10, 12), Spacing = 2 };
-        body.Children.Add(rows);
-        foreach (var group in demo.Rules.GroupBy(r => r.Section).OrderBy(g => g.Key.Length == 0))
+        body.Children.Add(header);
+        body.Children.Add(new Border { Height = 1, Background = Brush(0x393941) });
+        var rows = new StackPanel { Padding = new(12, 0, 12, 0) };
+        body.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 260, Margin = new(0, 6, 0, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        foreach (var group in data.Rules.GroupBy(r => r.Section).OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key))
         {
             var key = group.Key;
             if (key.Length > 0)
             {
-                rows.Children.Add(Row(folded.Contains(key) ? "\uE76C" : "\uE70D", key, $"{group.Count()}", () =>
+                var title = Text(key, 13, Relay);
+                title.FontWeight = Semibold;
+                title.MaxWidth = 184;
+                var groupLabel = Horizontal(8, Symbol(folded.Contains(key) ? "\uE76C" : "\uE70D", 11, Relay),
+                    title, Text(group.Count().ToString(), 12, Muted));
+                if (group.Any(r => r.Blocked)) groupLabel.Children.Add(Symbol("\uE7BA", 14, Danger));
+                var heading = ButtonFor(groupLabel, $"{key} {group.Count()}", () =>
                 {
                     if (!folded.Add(key)) folded.Remove(key);
                     Home();
-                }));
+                });
+                heading.Height = heading.MinHeight = 34;
+                rows.Children.Add(Pair(heading, IconButton("\uE712", "Edit group", () => EditGroup(key))));
                 if (folded.Contains(key)) continue;
             }
-            foreach (var rule in group)
+            foreach (var rule in group.OrderBy(r => r.Name))
             {
-                var glyph = rule.Kind switch { "Services" => "\uE774", "CLI" => "\uE756", "IP" => "\uE968", _ => "\uE71D" };
-                rows.Children.Add(Row(glyph, rule.Name, rule.Destination?.Name ?? "Direct", () => Edit(rule)));
+                var row = RuleRow(rule);
+                if (!rule.Direct && !rule.Blocked)
+                {
+                    row.PointerEntered += (_, _) => header.Children[0] = AtlasMap.Draw(data.Find(rule.Destination), data.Icon == "on");
+                    row.PointerExited += (_, _) => header.Children[0] = AtlasMap.Draw(data.Find(data.Route), data.Icon == "on");
+                }
+                row.Opacity = data.Icon == "on" && data.Tun ? 1 : 0.65;
+                rows.Children.Add(row);
             }
         }
-        rows.Children.Add(Row("\uE710", "Add rule", "", () => Edit(null)));
+        var add = ButtonFor(Horizontal(9, Symbol("\uE710", 15, Relay), Text("Add rule", 14, Relay)), "Add rule", () => Matches(null, (rule, kind) =>
+        {
+            var existing = data.Rules.Find(r => r.Key == rule.Key);
+            if (existing != null) Edit(existing);
+            else Edit(rule, kind);
+        }, Home));
+        add.IsEnabled = data.Revision.Length > 0;
+        add.Margin = new(12, 0, 12, 12);
+        body.Children.Add(add);
         Show(body);
     }
 
-    private void Pick(Target? selected, Action<Target?> choose, Action previous)
+    private static Grid Tabs(string[] titles, int selected, Action<int> choose)
     {
-        var body = Sheet("Destination", previous);
-        var search = new TextBox { PlaceholderText = "Search servers", CornerRadius = new(9) };
-        var items = new StackPanel { Spacing = 2 };
-        body.Children.Add(search);
-        body.Children.Add(Row("\uE8AB", "Direct", "Bypass proxy", () => choose(null), selected is null));
-        body.Children.Add(items);
+        var tabs = new Grid { ColumnSpacing = 3 };
+        for (int i = 0; i < titles.Length; ++i)
+        {
+            int index = i;
+            tabs.ColumnDefinitions.Add(new());
+            var label = Text(titles[i], 13, selected == i ? Ink : Muted);
+            label.FontWeight = Semibold;
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            var tab = ButtonFor(label, titles[i], () => choose(index), selected == i);
+            tab.MinHeight = 32;
+            if (selected == i) tab.Background = Brush(0x36344e);
+            tab.Padding = new(2);
+            Grid.SetColumn(tab, i);
+            tabs.Children.Add(tab);
+        }
+        return tabs;
+    }
+
+    private static TextBox Search(string hint)
+    {
+        var field = Input(hint, true);
+        field.Loaded += (_, _) => field.Focus(FocusState.Programmatic);
+        return field;
+    }
+
+    private void Pick(Target? selected, Action<Target?> choose, Action previous, bool global = false, bool hasSelection = true)
+    {
+        var body = Sheet(global ? "Default route" : "Destination", previous);
+        var search = Search("Search servers");
+        var items = new StackPanel();
+        var tabs = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        int scope = 0;
+        if (global) body.Children.Add(new Border { Height = 16, Padding = new(7, 0, 0, 0),
+            Child = Text("Applies to traffic without a matching rule.", 12, Muted) });
+        var direct = hasSelection && selected == null;
+        body.Children.Add(Row("\uE72A", "Direct", direct ? "✓" : "Bypass the proxy", () => choose(null), direct));
+        body.Children.Add(SearchBox(search));
+        body.Children.Add(Pair(tabs, IconButton("\uE9D9", "Test latency",
+            () => Change(new("ping"), Filter, "Testing servers…"))));
+        body.Children.Add(new ScrollViewer { Content = items, Height = 215, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        Server[] results = [];
         void Filter()
         {
             items.Children.Clear();
-            foreach (var server in demo.Servers.Where(s => s.Matches(search.Text)))
-                items.Children.Add(Row(server.Id == selected ? "\uE73E" : "\uE774", server.Label, server.Latency,
-                    () => choose(server.Id), server.Id == selected));
-            if (items.Children.Count == 0) items.Children.Add(Text("No matching servers", 13, Muted));
+            if (global && scope == 0 && search.Text.Length == 0)
+                items.Children.Add(Row("\uE945", "Fastest available", "", () => Change(new("fastest"), Home, "Testing servers…")));
+            var filtered = data.Servers.Where(s => s.Matches(search.Text));
+            results = (scope switch
+            {
+                1 => filtered.Where(s => s.Saved),
+                2 => filtered.Where(s => s.Recent >= 0).OrderBy(s => s.Recent),
+                _ => filtered
+            }).ToArray();
+            foreach (var server in results)
+            {
+                var current = server.Id == selected;
+                var meta = Horizontal(6, Text(server.Latency, 11, Muted));
+                if (current) meta.Children.Add(Symbol("\uE73E", 12, Relay));
+                var group = Text(server.Group, 11, Muted);
+                group.MaxWidth = 72;
+                var line = Pair(Text(server.Label), group);
+                var content = new Grid { ColumnSpacing = 6 };
+                content.ColumnDefinitions.Add(new() { Width = new(19) });
+                content.ColumnDefinitions.Add(new());
+                content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+                Grid.SetColumn(line, 1);
+                Grid.SetColumn(meta, 2);
+                content.Children.Add((UIElement?)Flag(server) ?? Symbol("\uE774", 15, Relay));
+                content.Children.Add(line);
+                content.Children.Add(meta);
+                var row = ButtonFor(content, server.Label, () => choose(server.Id), current);
+                ToolTipService.SetToolTip(row, $"{server.Group} · {server.Country} · {server.Name}");
+                var star = IconButton(server.Saved ? "\uE735" : "\uE734", server.Saved ? "Unsave" : "Save server",
+                    () => Change(new Request("favorite", Enabled: !server.Saved).WithTarget(server.Id), Filter), server.Saved);
+                items.Children.Add(Pair(row, star));
+            }
+            if (results.Length == 0) items.Children.Add(new Border { Height = 50, Child =
+                new TextBlock { Text = "No matching servers", FontSize = 14, Foreground = Brush(Muted),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+        }
+        void SelectScope(int next)
+        {
+            scope = next;
+            tabs.Content = Tabs(["All", "Saved", "Recent"], scope, SelectScope);
+            Filter();
         }
         search.TextChanged += (_, _) => Filter();
-        search.Loaded += (_, _) => search.Focus(FocusState.Programmatic);
-        Filter();
-    }
-
-    private void Edit(Rule? original)
-    {
-        var title = original?.Title ?? "";
-        var alias = original?.Alias ?? "";
-        var section = original?.Section ?? "";
-        var destination = original?.Destination;
-        void Editor()
+        search.KeyDown += (_, e) =>
         {
-            var body = Sheet(original is null ? "New rule" : "Edit rule", Home);
-            TextBox Field(string caption, string value, string placeholder, Action<string> change)
-            {
-                var field = new TextBox { Header = caption, Text = value, PlaceholderText = placeholder, CornerRadius = new(9) };
-                field.TextChanged += (_, _) => change(field.Text);
-                body.Children.Add(field);
-                return field;
-            }
-            Field("Rule name", alias, title, s => alias = s);
-            Field("Group", section, "Ungrouped", s => section = s);
-            var match = Field("Match", title, "Domain or service", s => title = s);
-            body.Children.Add(Row("\uE8AB", "Destination", destination?.Name ?? "Direct",
-                () => Pick(destination, t => { destination = t; Editor(); }, Editor)));
-            var save = ButtonFor(Text(original is null ? "Add rule" : "Save changes", 14, Relay), "Save rule", () =>
-            {
-                var rule = new Rule(title.Trim(), original?.Kind ?? "Services", section.Trim(), alias.Trim(),
-                    destination?.Group ?? "", destination?.Name ?? "", destination is null);
-                if (original is null) demo.Rules.Add(rule);
-                else demo.Rules[demo.Rules.FindIndex(item => ReferenceEquals(item, original))] = rule;
-                folded.Remove(rule.Section);
-                Home();
-            }, true);
-            save.IsEnabled = !string.IsNullOrWhiteSpace(title);
-            match.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(title);
-            body.Children.Add(save);
-        }
-        Editor();
-    }
-
-    private void Settings()
-    {
-        var body = Sheet("Settings", Home);
-        body.Children.Add(Row("\uE774", "Traffic mode", demo.Tun ? "All traffic" : "Proxy only", () =>
-        {
-            var modes = Sheet("Traffic mode", Settings);
-            foreach (bool tun in new[] { true, false })
-                modes.Children.Add(Row(tun == demo.Tun ? "\uE73E" : "\uE774", tun ? "All traffic" : "Proxy only", "",
-                    () => { demo.Tun = tun; Settings(); }, tun == demo.Tun));
-        }));
-        var auto = new ToggleSwitch { Header = "Auto-switch", IsOn = demo.Auto };
-        auto.Toggled += (_, _) => demo.Auto = auto.IsOn;
-        body.Children.Add(auto);
-        body.Children.Add(Text("Local proxies", 12, Muted));
-        foreach (var (name, value) in demo.Addresses)
-            body.Children.Add(new TextBlock { Text = $"{name}    {value}", IsTextSelectionEnabled = true });
-        body.Children.Add(Text("Demo · Changes last until you close the window.", 12, Relay));
+            if (e.Key == VirtualKey.Enter && results.Length == 1) { e.Handled = true; choose(results[0].Id); }
+        };
+        SelectScope(0);
     }
 }

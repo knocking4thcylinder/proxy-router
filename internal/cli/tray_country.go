@@ -7,7 +7,6 @@ import (
 	"embed"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 // flags/ holds round flags, rendered from circle-flags
@@ -109,28 +108,6 @@ func byCountry(groups []trayGroup) (countries []trayCountry, other []trayServer)
 		return cmp.Or(cmp.Compare(len(b.servers), len(a.servers)), cmp.Compare(a.name, b.name))
 	})
 	return countries, other
-}
-
-// splitFlag returns the flag emoji (two regional indicator letters) s
-// starts with, and the rest of s, trimmed.
-func splitFlag(s string) (flag, rest string) {
-	a, n := utf8.DecodeRuneInString(s)
-	b, m := utf8.DecodeRuneInString(s[n:])
-	if !isRegional(a) || !isRegional(b) {
-		return "", s
-	}
-	return s[:n+m], strings.TrimSpace(s[n+m:])
-}
-
-func isRegional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
-
-// flagCode turns a flag emoji back into its ISO country code.
-func flagCode(flag string) string {
-	var b strings.Builder
-	for _, r := range flag {
-		b.WriteRune('A' + r - 0x1F1E6)
-	}
-	return b.String()
 }
 
 // cutLast is strings.Cut at the last sep, with both halves trimmed.

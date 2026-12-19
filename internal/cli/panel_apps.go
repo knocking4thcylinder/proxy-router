@@ -20,23 +20,6 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 )
 
-type appRouteEdit struct {
-	name  string
-	route config.AppRoute
-}
-
-func (e appRouteEdit) title() string {
-	switch {
-	case e.route.Domain != "":
-		return e.route.Domain
-	case e.route.Process != "":
-		return e.route.Process
-	case e.route.IP != "":
-		return e.route.IP
-	}
-	return e.name
-}
-
 func (p *panel) pickAppServer(edit appRouteEdit) {
 	p.appEdit = &edit
 	p.show("appServer")
@@ -64,17 +47,6 @@ func (e appRouteEdit) save(dir string) error {
 		routes[e.name] = e.route
 	}
 	return routes.Save(dir)
-}
-
-// An empty target follows the default. Direct never uses a reserved server
-// name, so a subscription entry called "Direct" still works normally.
-type appTarget struct {
-	serverID
-	direct bool
-}
-
-func (t appTarget) apply(r *config.AppRoute) {
-	r.Group, r.Server, r.Direct = t.Group, t.Name, t.direct
 }
 
 func (p *panel) chooseAppTarget(t appTarget) {

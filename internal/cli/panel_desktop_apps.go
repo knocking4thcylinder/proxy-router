@@ -14,11 +14,6 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-type desktopApp struct {
-	Name    string
-	Process string
-}
-
 // Persist only the matcher. Reconstruct the display name for saved
 // bundle routes even when the app is no longer installed.
 func (p *panel) processLabel(process string) string {

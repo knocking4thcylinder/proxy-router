@@ -4,8 +4,6 @@ package cli
 
 import (
 	"fmt"
-	"net/url"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -16,62 +14,8 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 )
 
-type appMatch struct {
-	label, tab, example, path string
-}
-
-var (
-	domainMatch  = appMatch{"Domain", "Services", "Search services or paste a URL", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2C6 7 6 17 12 22 18 17 18 7 12 2"}
-	commandMatch = appMatch{"CLI", "CLI", "Search commands or paths", "M4 5l7 7-7 7M12 19h8"}
-	processMatch = appMatch{"Desktop app", "Apps", "Search installed apps", "M3 4h18v13H3zM12 17v4M8 21h8"}
-	ipMatch      = appMatch{"IP or subnet", "IP", "203.0.113.8 or 2001:db8::/64", "M3 4h18v6H3zM3 14h18v6H3zM7 7h1M7 17h1"}
-)
-
 func (m appMatch) icon(size float32) fyne.CanvasObject {
 	return panelGlyph("app-"+m.label, m.path, pAccInk, size)
-}
-
-type appRouteDraft struct {
-	kind   appMatch
-	value  string
-	manual bool
-}
-
-func (d appRouteDraft) edit() (appRouteEdit, error) {
-	value := strings.TrimSpace(d.value)
-	var edit appRouteEdit
-	switch d.kind {
-	case domainMatch:
-		if strings.Contains(value, "://") {
-			u, err := url.Parse(value)
-			if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
-				return edit, fmt.Errorf("Use a website address or domain")
-			}
-			value = u.Hostname()
-		}
-		host, err := config.AppDomain(value)
-		if err != nil {
-			return edit, err
-		}
-		edit.name, edit.route.Domain = "domain:"+host, host
-	case ipMatch:
-		ip, err := config.AppIP(value)
-		if err != nil {
-			return edit, err
-		}
-		edit.name, edit.route.IP = "ip:"+ip, ip
-	case processMatch, commandMatch:
-		if value == "" || strings.ContainsAny(value, "\r\n\x00") {
-			return edit, fmt.Errorf("Enter an executable name or path")
-		}
-		if runtime.GOOS == "darwin" && strings.HasPrefix(value, "/") && strings.HasSuffix(value, ".app") {
-			value += "/"
-		}
-		edit.name, edit.route.Process = "process:"+value, value
-	default:
-		return edit, fmt.Errorf("Choose a match type")
-	}
-	return edit, nil
 }
 
 func (p *panel) customApp() fyne.CanvasObject {

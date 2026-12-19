@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/engine"
+	"github.com/knocking4thcylinder/proxy-router/internal/netif"
 	"github.com/knocking4thcylinder/proxy-router/internal/share"
 	"github.com/knocking4thcylinder/proxy-router/internal/subscription"
 	"github.com/knocking4thcylinder/proxy-router/internal/tun"
@@ -629,6 +631,15 @@ func (e *env) pingOptions(parallel int) (engine.PingOptions, string) {
 		Config:           e.cfg,
 	}
 	if own := e.ownTUN(); own != "" {
+		if runtime.GOOS == "windows" {
+			iface, err := netif.Physical(own)
+			if err != nil {
+				o.Resolve = e.resolverIf("")
+				return o, fmt.Sprintf("Cannot find an uplink outside %s: %v", own, err)
+			}
+			o.Interface, o.Resolve = iface, e.resolver(iface, 0)
+			return o, fmt.Sprintf("Testing servers via %s outside %s", iface, own)
+		}
 		path := outsidePath()
 		err := tun.CheckOutside(path)
 		if err == nil {

@@ -1,4 +1,4 @@
-//go:build cgo && (darwin || linux)
+//go:build windows || (cgo && (darwin || linux))
 
 package cli
 
@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -82,7 +83,7 @@ func TestAtlasRuleEditor(t *testing.T) {
 		t.Fatal("presentation change rewrote daemon routes")
 	}
 	fi, err := os.Stat(filepath.Join(dir, labelsFile))
-	if err != nil || fi.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0600) {
 		t.Fatal("incorrect label file permissions")
 	}
 	batch := atlasRequest{Action: "sectionTarget", PreviousSection: "Работа", Group: config.ManualGroup, Name: "missing"}

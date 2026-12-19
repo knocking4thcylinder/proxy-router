@@ -4,58 +4,11 @@ package cli
 
 import (
 	"cmp"
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
-	"golang.org/x/text/language"
-	"golang.org/x/text/language/display"
-
-	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/engine"
 )
-
-// Use the same group/name identity as state.json. Never store subscription
-// URLs, server credentials or a position in a periodically replaced list.
-type serverID struct{ Group, Name string }
-type pickerPrefs struct {
-	Saved  []serverID
-	Recent []serverID
-}
-
-const pickerFile = "panel-servers.json"
-
-func (f *pickerPrefs) load(dir string) {
-	b, err := os.ReadFile(filepath.Join(dir, pickerFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return
-	}
-	var prefs pickerPrefs
-	if err == nil {
-		err = json.Unmarshal(b, &prefs)
-	}
-	if err != nil {
-		notify("Couldn't read saved servers", err.Error())
-		return
-	}
-	*f = prefs
-}
-
-func (f *pickerPrefs) store(dir string) error {
-	data, err := json.Marshal(f)
-	if err != nil {
-		return err
-	}
-	return config.WriteFileAtomic(filepath.Join(dir, pickerFile), data, 0600)
-}
-
-func (f *pickerPrefs) remember(id serverID) {
-	f.Recent = append([]serverID{id}, slices.DeleteFunc(f.Recent, func(s serverID) bool { return s == id })...)
-	f.Recent = f.Recent[:min(len(f.Recent), 20)]
-}
 
 func (p *panel) savePrefs() {
 	if err := p.prefs.store(p.t.dir); err != nil {
@@ -76,28 +29,6 @@ type pickerRow struct {
 func (s trayServer) id() serverID { return serverID{s.group, s.name} }
 
 func (s trayServer) key() string { return pingKey(s.group, s.name) }
-
-// Only drop decorative globe prefixes from the displayed label. The full
-// name (including the emoji) remains part of the server identity.
-func panelLabel(name string) (string, string) {
-	flag, label := splitFlag(name)
-	label = strings.TrimSpace(strings.TrimLeft(label, "🌐🌍🌎🌏️"))
-	if label == "" {
-		label = name
-	}
-	return flag, label
-}
-
-func panelCountryName(flag string) string {
-	if flag == "" {
-		return "No country"
-	}
-	code := flagCode(flag)
-	if region, err := language.ParseRegion(code); err == nil {
-		return display.English.Regions().Name(region)
-	}
-	return code
-}
 
 func (f pickerFilter) grouped() bool {
 	return !f.flat && f.scope == "" && strings.TrimSpace(f.query) == ""

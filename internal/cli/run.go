@@ -412,7 +412,7 @@ func run(ctx context.Context, o runOptions) error {
 
 	var device *engine.TUNDevice
 	if o.tunName != "" {
-		device, err = engine.OpenTUN(o.tunName, e.cfg.TUN.MTU)
+		device, err = engine.OpenTUN(o.tunName, e.cfg.TUN)
 		if err != nil {
 			return fmt.Errorf("TUN: %w", err)
 		}
@@ -476,10 +476,12 @@ func run(ctx context.Context, o runOptions) error {
 		if err := tun.Up(tunOpts); err != nil {
 			return fmt.Errorf("TUN: %w", err)
 		}
-		if closer, err := serveOutside(o.tunName); err != nil {
-			fmt.Fprintln(os.Stderr, "TUN: ping can't go around the TUN:", err)
-		} else {
-			defer closer.Close()
+		if runtime.GOOS != "windows" {
+			if closer, err := serveOutside(o.tunName); err != nil {
+				fmt.Fprintln(os.Stderr, "TUN: ping can't go around the TUN:", err)
+			} else {
+				defer closer.Close()
+			}
 		}
 	}
 
@@ -572,6 +574,10 @@ func run(ctx context.Context, o runOptions) error {
 	syncTUN := func() {
 		if ne, err := load(); err == nil {
 			if next := tunOptions(ne, o.tunName); !next.Equal(tunOpts) {
+				if runtime.GOOS == "windows" {
+					fmt.Fprintln(os.Stderr, "Reconnect to apply Windows tunnel settings")
+					return
+				}
 				if err := tun.Up(next); err != nil {
 					fmt.Fprintln(os.Stderr, "TUN:", err)
 				} else {

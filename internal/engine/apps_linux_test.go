@@ -87,7 +87,7 @@ func TestSingleTUNAppRoutes(t *testing.T) {
 		st.Manual = append(st.Manual, server)
 	}
 	st.Select(st.Entries()[2])
-	dev, err := OpenTUN("prtest0", cfg.TUN.MTU)
+	dev, err := OpenTUN("prtest0", cfg.TUN)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"sync"
 
 	xnet "github.com/xtls/xray-core/common/net"
@@ -14,6 +15,9 @@ import (
 	xinbound "github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/proxy"
 	xtun "github.com/xtls/xray-core/proxy/tun"
+
+	"github.com/knocking4thcylinder/proxy-router/internal/config"
+	"github.com/knocking4thcylinder/proxy-router/internal/tun"
 )
 
 // TUNDevice owns the device and IP stack for the lifetime of the service.
@@ -29,16 +33,39 @@ type TUNDevice struct {
 	handler xtun.ConnectionHandler
 }
 
-func OpenTUN(name string, mtu int) (*TUNDevice, error) {
+func deviceConfig(name string, settings config.TUN, platform string) *xtun.Config {
+	mtu := settings.MTU
 	if mtu == 0 {
 		mtu = 1500
 	}
-	dev, err := xtun.NewTun(&xtun.Config{Name: name, MTU: uint32(mtu)})
+	cfg := &xtun.Config{Name: name, MTU: uint32(mtu)}
+	if platform == "windows" {
+		cfg.Desc = "Proxy Router"
+		cfg.Gateway = []string{"198.18.0.1/32"}
+		cfg.DNS = []string{tun.DNSServer}
+		cfg.AutoSystemRoutingTable = []string{"0.0.0.0/1", "128.0.0.0/1"}
+		cfg.AutoSystemWfpBlockLeak = []string{"dns", "misconfigtun"}
+		if settings.IPv6 {
+			cfg.Gateway = append(cfg.Gateway, "fd00:7072::1/128")
+			cfg.AutoSystemRoutingTable = append(cfg.AutoSystemRoutingTable, "::/1", "8000::/1")
+		} else if !settings.KillSwitch {
+			cfg.AutoSystemWfpBlockLeak = append(cfg.AutoSystemWfpBlockLeak, "[::/0]:allexceptlan")
+		}
+		if settings.KillSwitch {
+			cfg.AutoSystemWfpBlockLeak = append(cfg.AutoSystemWfpBlockLeak, "allexceptlan")
+		}
+	}
+	return cfg
+}
+
+func OpenTUN(name string, settings config.TUN) (*TUNDevice, error) {
+	cfg := deviceConfig(name, settings, runtime.GOOS)
+	dev, err := xtun.NewTun(cfg)
 	if err != nil {
 		return nil, err
 	}
 	d := &TUNDevice{device: dev}
-	d.stack, err = xtun.NewStack(context.Background(), xtun.StackOptions{Tun: dev, MTU: uint32(mtu)}, d)
+	d.stack, err = xtun.NewStack(context.Background(), xtun.StackOptions{Tun: dev, MTU: cfg.MTU}, d)
 	if err == nil {
 		err = d.stack.Start()
 	}
