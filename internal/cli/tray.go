@@ -132,7 +132,7 @@ menu. --foreground keeps it attached to the terminal instead.`,
 			if panelAvailable() && trayOpensPanelOnTap {
 				systray.SetOnTapped(t.togglePanel)
 				// The monitor must be listening before the first click.
-				watchTrayClicks()
+				watchTrayClicks(dir)
 			}
 			go t.watchExecutable(original)
 			systray.Run(func() {

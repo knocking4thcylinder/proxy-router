@@ -48,6 +48,9 @@ sudo pacman -S --needed base-devel pkgconf mesa wayland libx11 \
   libxcursor libxi libxrandr libxinerama libxxf86vm
 ```
 
+For the opt-in [Linux Atlas prototype](linux/atlas/README.md), build the
+GPUI panel alongside the Go executable. A standalone demo uses sample data.
+
 For the native Atlas panel on macOS 13 or later, build from the repository
 with Xcode command line tools installed. The release build uses the same
 script to link SwiftUI into the executable.
