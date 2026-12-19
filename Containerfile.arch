@@ -9,6 +9,12 @@ RUN pacman -Syu --noconfirm --needed \
         ca-certificates \
         go \
         gcc \
+        binutils \
+        rust \
+        libxkbcommon-x11 \
+        libxcb \
+        fontconfig \
+        freetype2 \
         pkgconf \
         mesa \
         wayland \
@@ -28,7 +34,7 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=1 go build \
+RUN ./build-linux.sh \
         -trimpath \
         -buildvcs=false \
         -o /out/proxy-router \

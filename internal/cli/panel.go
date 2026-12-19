@@ -284,7 +284,7 @@ const (
 	panelIdleExit = panelRescan
 )
 
-// SwiftUI builds replace only the presentation loop. Both frontends own
+// Atlas builds replace only the presentation loop. All frontends own
 // the same single-instance lock, tray socket and service controller.
 var nativePanel func(*panel, net.Listener) error
 
@@ -325,6 +325,10 @@ func (p *panel) run() error {
 	if nativePanel != nil {
 		return nativePanel(p, ln)
 	}
+	return p.runFyne(ln)
+}
+
+func (p *panel) runFyne(ln net.Listener) error {
 	p.app = app.NewWithID("io.github.knocking4thcylinder.proxy-router")
 	p.app.Settings().SetTheme(panelTheme{})
 	if icon, err := trayIcons.ReadFile("icons/app.png"); err == nil {
@@ -458,7 +462,7 @@ func (p *panel) serve(ln net.Listener) {
 		req, _ := io.ReadAll(io.LimitReader(c, 256))
 		_ = c.Close()
 		cmd, a, hasAnchor := parsePanelRequest(string(req))
-		if cmd == "" {
+		if cmd == "" || cmd == "menu-open" || cmd == "menu-close" {
 			continue
 		}
 		fyne.Do(func() { p.command(cmd, a, hasAnchor) })

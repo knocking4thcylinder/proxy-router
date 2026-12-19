@@ -1,12 +1,9 @@
 # syntax=docker/dockerfile:1
 
-# The panel is cgo, so the build stage needs a C toolchain and the
-# OpenGL / Wayland / X11 headers. It uses Debian slim for a glibc baseline
-# old enough to run on current distros; the artifact stage is still empty
-# except for the binary.
+# Build GPUI and the Go tray on Debian for a portable glibc baseline.
 ARG GO_VERSION=1.27.1
 
-FROM debian:bookworm-slim AS build
+FROM rust:1-slim-bookworm AS build
 
 ARG GO_VERSION
 
@@ -14,8 +11,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
-        gcc \
-        libc6-dev \
+        build-essential \
+        libxkbcommon-x11-dev \
+        libxcb1-dev \
+        libfontconfig1-dev \
+        libfreetype6-dev \
         pkg-config \
         libgl1-mesa-dev \
         libwayland-dev \
@@ -52,7 +52,7 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=1 go build \
+RUN ./build-linux.sh \
         -trimpath \
         -buildvcs=false \
         -o /out/proxy-router \

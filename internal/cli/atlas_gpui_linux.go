@@ -1,4 +1,4 @@
-//go:build linux && cgo && gpui
+//go:build linux && cgo
 
 package cli
 
@@ -6,12 +6,12 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"time"
 )
 
@@ -23,26 +23,57 @@ func init() {
 // Keep the tray socket command-only. The child alone gets the Atlas bridge,
 // via inherited pipes, with one JSON object per line in each direction.
 func runGPUI(p *panel, ln net.Listener) error {
-	var args []string
-	if p.anchor != nil {
-		args = append(args, p.anchor.String())
+	path, err := atlasPath(p.t.exe)
+	if errors.Is(err, exec.ErrNotFound) {
+		return p.runFyne(ln)
 	}
-	child := exec.Command(filepath.Join(filepath.Dir(p.t.exe), "proxy-router-atlas"), args...)
-	child.Stderr = os.Stderr
+	if err == nil {
+		var args []string
+		if p.anchor != nil {
+			args = append(args, p.anchor.String())
+		}
+		child := exec.Command(path, args...)
+		child.Stderr = os.Stderr
+		initial := p.atlasJSON([]byte(`{"Action":"state"}`))
+		input, scanner, startErr := startGPUI(child, initial)
+		if startErr == nil {
+			return p.runGPUIChild(ln, child, input, scanner, initial)
+		}
+		err = startErr
+	}
+	fmt.Fprintf(os.Stderr, "Atlas unavailable, opening the legacy panel: %v\n", err)
+	return p.runFyne(ln)
+}
+
+// Wait for a real window before handing the tray socket to Atlas. A missing
+// runtime library or unsupported graphics driver can fail after Start.
+func startGPUI(child *exec.Cmd, initial []byte) (io.WriteCloser, *bufio.Scanner, error) {
 	input, err := child.StdinPipe()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	defer input.Close()
 	output, err := child.StdoutPipe()
 	if err != nil {
-		return err
+		input.Close()
+		return nil, nil, err
 	}
-	defer output.Close()
 	if err := child.Start(); err != nil {
-		return err
+		return nil, nil, err
 	}
+	timeout := time.AfterFunc(15*time.Second, func() { _ = child.Process.Kill() })
+	scanner := bufio.NewScanner(output)
+	var ready atlasRequest
+	if err := json.NewEncoder(input).Encode(json.RawMessage(initial)); err == nil &&
+		scanner.Scan() && json.Unmarshal(scanner.Bytes(), &ready) == nil && ready.Action == "ready" && timeout.Stop() {
+		return input, scanner, nil
+	}
+	timeout.Stop()
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	return nil, nil, fmt.Errorf("Atlas failed to open a window")
+}
 
+func (p *panel) runGPUIChild(ln net.Listener, child *exec.Cmd, input io.WriteCloser, scanner *bufio.Scanner, initial []byte) error {
 	done := make(chan struct{})
 	defer close(done)
 	commands := make(chan string)
@@ -69,7 +100,6 @@ func runGPUI(p *panel, ln net.Listener) error {
 	requests := make(chan []byte)
 	go func() {
 		defer close(requests)
-		scanner := bufio.NewScanner(output)
 		for scanner.Scan() {
 			select {
 			case requests <- bytes.Clone(scanner.Bytes()):
@@ -78,7 +108,7 @@ func runGPUI(p *panel, ln net.Listener) error {
 			}
 		}
 	}()
-	err = p.serveGPUI(input, commands, requests)
+	err := p.serveGPUI(input, commands, requests, initial)
 	_ = input.Close()
 	if err != nil {
 		_ = child.Process.Kill()
@@ -89,11 +119,10 @@ func runGPUI(p *panel, ln net.Listener) error {
 	return err
 }
 
-func (p *panel) serveGPUI(w io.Writer, commands <-chan string, requests <-chan []byte) error {
+func (p *panel) serveGPUI(w io.Writer, commands <-chan string, requests <-chan []byte, last []byte) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	enc := json.NewEncoder(w)
-	var last []byte
 	for {
 		snapshot := p.atlasJSON([]byte(`{"Action":"state"}`))
 		if !bytes.Equal(snapshot, last) {

@@ -1,8 +1,22 @@
-# Atlas for Linux · GPUI prototype
+# Atlas for Linux
+
+Atlas is the default Linux tray panel. Release and nightly builds bundle
+the GPUI executable inside `proxy-router`. On first use the panel is written
+to `$XDG_CACHE_HOME/proxy-router/atlas/proxy-router-atlas` (by default under
+`~/.cache`). The launcher checks its contents on each launch and replaces a
+stale or damaged copy. If the graphics driver or a missing library prevents
+startup, the tray logs the failure in `panel.log` and opens the legacy panel.
+
+## Build from source
 
 Use a recent stable Rust toolchain and the [GPUI Linux dependencies](https://gpui.rs/docs/platforms/linux/).
 The live build also needs Go, cgo and the [Linux development headers](../../README.md#install).
 Run these commands from the repository root.
+
+```sh
+./build-linux.sh -o proxy-router .
+./proxy-router --dir "$(mktemp -d)" panel --anchor 800,12
+```
 
 ## Try the interface
 
@@ -16,7 +30,7 @@ pinned route. Try searching by country and switching between All, Saved
 and Recent. Click a star to toggle a favorite. The waveform button uses
 sample latencies in the demo. Escape goes back or closes the focused panel.
 
-## Connect to Go
+## Develop with a separate panel executable
 
 ```sh
 cargo build --locked --manifest-path linux/atlas/Cargo.toml
@@ -34,12 +48,13 @@ linux/atlas/target/debug/proxy-router --dir "$(mktemp -d)" panel --anchor 800,12
 
 For tray testing, quit any running tray and start
 `linux/atlas/target/debug/proxy-router tray --foreground`. Keep both binaries
-in the same directory. The regular build is unchanged. The tagged Go build
-still compiles shared code that imports Fyne. GPUI draws the entire panel.
+in the same directory for `-tags gpui`. A plain Go build searches `PATH`
+for the panel. Bundled builds always use their own copy.
 
 The Go parent owns the panel lock, tray command socket and Atlas state.
 It sends newline-delimited JSON snapshots and commands to the child on
-stdin. The child writes action requests to stdout. Logs go to stderr.
+stdin. The child announces `ready` on stdout when its window opens, then
+writes action requests there. Logs go to stderr.
 On KDE, the tray forwards root menu events over the existing command
 socket. Atlas clears its contents while the menu is open. It keeps the
 Wayland surface mapped until the menu closes so Plasma retains focus.
@@ -56,8 +71,6 @@ rename a group, change all its destinations or ungroup its rules.
 
 Settings includes traffic mode, auto-switch, login startup, files and logs,
 service restart when outdated, updates and local proxy address copying.
-Installing a published release can replace the tagged dev executable and
-switch back to the standard Linux panel.
 
 Search and rule fields support click placement, drag selection, double-click
 word selection and triple-click select all. Use arrows, Home and End with
@@ -70,5 +83,7 @@ name and group. Enter selects a unique search result.
 
 ```sh
 cargo test --locked --manifest-path linux/atlas/Cargo.toml
-go test -tags gpui ./...
+go test ./...
+# Run the release checks, including the embedded executable
+./build-linux.sh --test -o proxy-router .
 ```
