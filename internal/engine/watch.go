@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"syscall"
@@ -267,10 +268,16 @@ type watchDialer struct {
 
 func (d *watchDialer) Dial(ctx context.Context, src xnet.Address, dest xnet.Destination, sockopt *internet.SocketConfig) (net.Conn, error) {
 	stall, report := d.w.monitor(ctx)
-	if report == nil {
-		return d.base.Dial(ctx, src, dest, sockopt)
-	}
 	conn, err := d.base.Dial(ctx, src, dest, sockopt)
+	// Direct traffic needs this too, even when auto-switching is off.
+	if runtime.GOOS == "darwin" && dest.Network == xnet.Network_UDP && err == nil {
+		conn, err = avoidTunUDPPort(ctx, conn, func() (net.Conn, error) {
+			return d.base.Dial(ctx, src, dest, sockopt)
+		})
+	}
+	if report == nil {
+		return conn, err
+	}
 	switch {
 	case err != nil:
 		if dest.Network == xnet.Network_TCP && ctx.Err() == nil {
@@ -288,6 +295,24 @@ func (d *watchDialer) Dial(ctx context.Context, src xnet.Address, dest xnet.Dest
 		}
 	}
 	return conn, nil
+}
+
+// On macOS, binding to the uplink only controls egress. Once the app
+// closes its socket, a late reply injected into utun can land on our own
+// wildcard socket on the same port and be forwarded forever. Hold that
+// port during the retry so the kernel assigns a different one.
+// Remove when our Xray pin includes XTLS/Xray-core#7596.
+func avoidTunUDPPort(ctx context.Context, conn net.Conn, redial func() (net.Conn, error)) (net.Conn, error) {
+	in := session.InboundFromContext(ctx)
+	if in == nil || in.Name != "tun" || in.Source.Network != xnet.Network_UDP || in.Source.Port == 0 {
+		return conn, nil
+	}
+	addr, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || addr.Port != int(in.Source.Port) || !addr.IP.IsUnspecified() {
+		return conn, nil
+	}
+	defer conn.Close()
+	return redial()
 }
 
 func (d *watchDialer) DestIpAddress() net.IP { return d.base.DestIpAddress() }
