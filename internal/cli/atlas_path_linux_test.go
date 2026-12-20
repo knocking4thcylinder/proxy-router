@@ -18,11 +18,11 @@ func TestGPUIDefault(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	exe := filepath.Join(dir, "proxy-router")
-	if _, err := atlasPath(exe); !errors.Is(err, exec.ErrNotFound) {
+	if _, err := atlasPath(exe); !errors.Is(err, exec.ErrNotFound) || panelAvailable(exe) {
 		t.Fatalf("unexpected sibling lookup: %v", err)
 	}
 	t.Setenv("PATH", dir)
-	if got, err := atlasPath(exe); err != nil || got != path || nativePanel == nil {
+	if got, err := atlasPath(exe); err != nil || got != path || nativePanel == nil || !panelAvailable(exe) {
 		t.Fatalf("default Atlas lookup returned %q, %v", got, err)
 	}
 }

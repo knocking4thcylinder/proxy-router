@@ -14,8 +14,8 @@ desktop runtimes.
 
 The first command opens the panel. The second starts it hidden in the
 notification area. Additional launches reuse the same panel for the same
-config directory. Left-click toggles the panel. Right-click opens the
-menu. Escape goes back or hides the panel. Choose **Settings → Quit tray**
+config directory. Left-click toggles the panel. Right-click for **Open**
+and **Quit Proxy Router**. Escape goes back or hides the panel. Choose **Settings → Quit tray**
 or press **Ctrl+Q** with the panel focused to exit the tray and stop any
 routing worker it started.
 

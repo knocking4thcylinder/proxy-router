@@ -127,8 +127,11 @@ Run `proxy-router tray` to put the icon in your system tray (or macOS menu
 bar). It stays running after you close the terminal; quitting the tray
 leaves the background service running on Linux and macOS.
 
+Left-click the icon to toggle Atlas. Right-click for **Open** and
+**Quit Proxy Router**. Builds without Atlas keep the full tray menu.
+
 - **Linux & macOS** — Atlas is the native panel (GPUI on Linux, SwiftUI on
-  macOS). Click the tray icon to open it. If Atlas cannot open a window,
+  macOS). If Atlas cannot open a window,
   the error is logged to `panel.log`. See
   [linux/atlas/README.md](linux/atlas/README.md) for Linux details and
   keyboard shortcuts.
@@ -145,7 +148,7 @@ In **Atlas**:
   traffic, search by name/country/subscription, star favorites, measure
   latency, or pick **Fastest available** (with experimental auto-switching).
 - Switch to **All traffic** in **Settings** to enable [app routing](#app-routing).
-- Use **Start Tray at Login** in the tray menu or settings to launch on
+- Use **Start tray at login** in Settings to launch on
   login. Keep the binary in a stable location (e.g. `~/go/bin`).
 
 On Linux, the tray works on KDE Plasma (including Steam Deck desktop mode),
@@ -231,8 +234,7 @@ proxy-router update v0.2.0      # pin a version
 proxy-router update --force     # reinstall or downgrade
 ```
 
-In the desktop app, open **Settings** to check for and install updates, or
-use **Check for Updates** in the tray menu.
+In the desktop app, open **Settings** to check for and install updates.
 
 ### Nightly builds
 

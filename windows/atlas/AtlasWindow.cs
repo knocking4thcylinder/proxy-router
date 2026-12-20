@@ -57,9 +57,7 @@ internal sealed partial class AtlasWindow : Window
         }
         if (!router.Preview)
         {
-            tray = new Tray(Toggle, Reveal, Power, () => { Reveal(); Settings(); }, Close,
-                () => { Reveal(); Pick(data.Route, target => Change(new Request(target == null ? "default" : "select").WithTarget(target), Home), Home, true); },
-                Copy, () => Change(new("restart"), Settings, "Restarting…"));
+            tray = new Tray(Toggle, Reveal, Close);
             Activated += (_, e) =>
             {
                 if (e.WindowActivationState == WindowActivationState.Deactivated && !closed) Hide();

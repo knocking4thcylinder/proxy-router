@@ -288,9 +288,8 @@ impl Atlas {
                         );
                     }
                 }
-                let shortcut = self.quit_shortcut.label();
                 let quit = button("quit-tray")
-                    .aria_label(format!("Quit tray, {shortcut}"))
+                    .aria_label("Quit tray")
                     .child(icon("quit", 17., MUTED))
                     .child(
                         div().flex_1().child("Quit tray").child(
@@ -300,12 +299,16 @@ impl Atlas {
                                 .child("Leaves the service running"),
                         ),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(rgb(MUTED))
-                            .child(shortcut),
-                    )
+                    .when_some(self.quit_shortcut.as_ref(), |button, shortcut| {
+                        button
+                            .aria_label(format!("Quit tray, {}", shortcut.label()))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(MUTED))
+                                    .child(shortcut.label()),
+                            )
+                    })
                     .on_click(cx.listener(|this, _, _, cx| this.quit_tray(cx)));
                 let footer = if ready {
                     quit.into_any_element()

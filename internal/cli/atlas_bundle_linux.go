@@ -16,6 +16,8 @@ import (
 //go:embed atlas-linux.bin
 var atlasBundle []byte
 
+func panelAvailable(string) bool { return true }
+
 func atlasPath(_ string) (string, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {

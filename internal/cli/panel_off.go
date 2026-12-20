@@ -8,4 +8,4 @@ import "github.com/spf13/cobra"
 func panelCmd() *cobra.Command { return nil }
 
 // panelAvailable says whether this build has the control window.
-func panelAvailable() bool { return false }
+func panelAvailable(string) bool { return false }

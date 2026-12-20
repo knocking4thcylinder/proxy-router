@@ -9,3 +9,9 @@ import "os/exec"
 func atlasPath(_ string) (string, error) {
 	return exec.LookPath("proxy-router-atlas")
 }
+
+// Keep the full tray controls when the standalone panel isn't installed.
+func panelAvailable(exe string) bool {
+	_, err := atlasPath(exe)
+	return err == nil
+}

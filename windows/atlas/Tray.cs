@@ -12,26 +12,19 @@ internal sealed class Tray : IDisposable
     private readonly Forms.NotifyIcon icon;
     private readonly Forms.ContextMenuStrip menu;
     private readonly Dictionary<string, Icon> icons = [];
-    private readonly Forms.ToolStripItem power, servers, restart;
-    private readonly Forms.ToolStripMenuItem addresses = new("Copy proxy address");
     public Point? Anchor { get; private set; }
 
-    public Tray(Action toggle, Action show, Action connect, Action settings, Action quit, Action pick, Action<string> copy, Action restartRouting)
+    public Tray(Action toggle, Action show, Action quit)
     {
         // Keep the WinUI DispatcherQueue synchronization context for async actions.
         Forms.WindowsFormsSynchronizationContext.AutoInstall = false;
         icon = new();
-        menu = new();
-        menu.Items.Add("Open Proxy Router", null, (_, _) => show());
-        power = menu.Items.Add("Connect", null, (_, _) => connect());
-        servers = menu.Items.Add("Default route", null, (_, _) => pick());
-        menu.Items.Add(addresses);
-        addresses.DropDownItemClicked += (_, e) => { if (e.ClickedItem?.Tag is string value) copy(value); };
-        restart = menu.Items.Add("Restart routing", null, (_, _) => restartRouting());
+        menu = new() { ShowImageMargin = false };
         menu.Opening += (_, _) => Anchor = Forms.Cursor.Position;
-        menu.Items.Add("Settings", null, (_, _) => settings());
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit Proxy Router", null, (_, _) => quit());
+        menu.Items.Add(new Forms.ToolStripMenuItem("Open", null, (_, _) => show(),
+            Forms.Keys.Control | Forms.Keys.O));
+        menu.Items.Add(new Forms.ToolStripMenuItem("Quit Proxy Router", null, (_, _) => quit(),
+            Forms.Keys.Control | Forms.Keys.Q));
         icon.ContextMenuStrip = menu;
         icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) { Anchor = Forms.Cursor.Position; toggle(); } };
         Update(new(), false);
@@ -51,17 +44,6 @@ internal sealed class Tray : IDisposable
         icon.Icon = image;
         var tip = "Proxy Router · " + (busy ? "Working…" : data.Note);
         icon.Text = tip[..Math.Min(tip.Length, 63)];
-        power.Text = data.Connected ? "Disconnect" : "Connect";
-        power.Enabled = !busy;
-        restart.Enabled = !busy && data.Connected;
-        servers.Text = "Default route · " + (data.Default.Length == 0 ? "Unavailable" : data.Label(data.Route).Replace("&", "&&"));
-        if (!menu.Visible)
-        {
-            addresses.DropDownItems.Clear();
-            foreach (var (name, value) in data.Addresses)
-                addresses.DropDownItems.Add($"{name} · {value}").Tag = value;
-            addresses.Enabled = data.Addresses.Count > 0;
-        }
     }
 
     public void Dispose()

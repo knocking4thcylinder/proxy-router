@@ -8,33 +8,21 @@ use std::{
     time::Duration,
 };
 
-pub struct QuitShortcut {
-    modifier: Modifiers,
-    claimed: bool,
-}
-
-impl Default for QuitShortcut {
-    fn default() -> Self {
-        Self {
-            modifier: Modifiers::control(),
-            claimed: false,
-        }
-    }
-}
+pub struct QuitShortcut(Modifiers);
 
 impl QuitShortcut {
-    pub fn matches(&self, key: &Keystroke) -> bool {
-        key.key == "q" && (key.modifiers == Modifiers::control() || key.modifiers == self.modifier)
+    pub fn matches_quit(&self, key: &Keystroke) -> bool {
+        key.key == "q" && key.modifiers == self.0
+    }
+
+    pub fn matches_open(&self, key: &Keystroke) -> bool {
+        self.0.control && key.key == "o" && key.modifiers == Modifiers::control()
     }
 
     pub fn label(&self) -> &'static str {
-        // Keep accepting Mod+Q if delivered, but don't advertise a global
-        // shortcut that might, for example, close the underlying window.
-        if self.claimed {
-            "Ctrl+Q"
-        } else if self.modifier.alt {
+        if self.0.alt {
             "Alt+Q"
-        } else if self.modifier.platform {
+        } else if self.0.platform {
             "Super+Q"
         } else {
             "Ctrl+Q"
@@ -51,16 +39,21 @@ fn parse_modifier(name: &str) -> Option<Modifiers> {
     }
 }
 
+fn tiling_desktop(name: &str) -> bool {
+    const DESKTOPS: &str = include_str!("../../../internal/cli/tiling-desktops.txt");
+    name.split(':')
+        .any(|part| DESKTOPS.lines().any(|wm| part.eq_ignore_ascii_case(wm)))
+}
+
 pub fn detect() -> Option<QuitShortcut> {
-    if let Some(modifier) = ["PROXY_ROUTER_TRAY_MOD", "MODKEY"]
+    let custom = ["PROXY_ROUTER_TRAY_MOD", "MODKEY"]
         .into_iter()
-        .find_map(|name| parse_modifier(&env::var(name).ok()?))
-    {
-        return Some(QuitShortcut {
-            modifier,
-            claimed: false,
-        });
+        .find_map(|name| parse_modifier(&env::var(name).ok()?));
+    if let Some(modifier) = custom.filter(|m| !m.control) {
+        return Some(QuitShortcut(modifier));
     }
+    // A detected tiling session never falls back to Ctrl+Q, even when
+    // the compositor is unavailable or already owns its Mod+Q binding.
     if let Some(path) = hypr_socket() {
         let mut socket = connect(&path)?;
         socket.write_all(b"j/binds").ok()?;
@@ -68,11 +61,28 @@ pub fn detect() -> Option<QuitShortcut> {
         socket.take(MAX_REPLY).read_to_end(&mut reply).ok()?;
         return hypr_shortcut(&serde_json::from_slice::<Vec<Bind>>(&reply).ok()?);
     }
-    let path = env::var_os("SWAYSOCK")
-        .or_else(|| env::var_os("I3SOCK"))
+    if let Some(path) = ["SWAYSOCK", "I3SOCK"]
+        .into_iter()
+        .find_map(|name| env::var_os(name).filter(|path| !path.is_empty()))
         .map(PathBuf::from)
-        .or_else(i3_socket)?;
-    i3_shortcut(&get_config(connect(&path)?)?)
+        .or_else(i3_socket)
+    {
+        return i3_shortcut(&get_config(connect(&path)?)?);
+    }
+    if [
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_DESKTOP",
+        "DESKTOP_SESSION",
+    ]
+    .iter()
+    .any(|name| env::var(name).is_ok_and(|s| tiling_desktop(&s)))
+        || ["HYPRLAND_INSTANCE_SIGNATURE", "NIRI_SOCKET", "BSPWM_SOCKET"]
+            .iter()
+            .any(|name| env::var(name).is_ok_and(|s| !s.is_empty()))
+    {
+        return None;
+    }
+    Some(QuitShortcut(Modifiers::control()))
 }
 
 const MAX_REPLY: u64 = 2 << 20;
@@ -139,7 +149,7 @@ fn hypr_shortcut(binds: &[Bind]) -> Option<QuitShortcut> {
             && b.key.eq_ignore_ascii_case("q")
             && !b.non_consuming
     });
-    Some(QuitShortcut { modifier, claimed })
+    (!claimed).then_some(QuitShortcut(modifier))
 }
 
 fn i3_socket() -> Option<PathBuf> {
@@ -202,6 +212,9 @@ fn i3_shortcut(config: &str) -> Option<QuitShortcut> {
         }
         parse_modifier(words.next()?)
     })?;
+    if modifier.control {
+        return None;
+    }
     let claimed = config.lines().any(|line| {
         let mut words = line.split_whitespace();
         if words.next() != Some("bindsym") {
@@ -216,7 +229,7 @@ fn i3_shortcut(config: &str) -> Option<QuitShortcut> {
         key.eq_ignore_ascii_case("q")
             && (key_mod == "$mod" || parse_modifier(key_mod) == Some(modifier))
     });
-    Some(QuitShortcut { modifier, claimed })
+    (!claimed).then_some(QuitShortcut(modifier))
 }
 
 #[cfg(test)]
@@ -224,21 +237,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_quit_with_the_detected_modifier_or_control() {
+    fn quit_only_with_the_selected_modifier() {
         for (name, key) in [("Mod4", "super-q"), ("Mod1", "alt-q"), ("Ctrl", "ctrl-q")] {
-            let shortcut = QuitShortcut {
-                modifier: parse_modifier(name).unwrap(),
-                claimed: false,
-            };
+            let shortcut = QuitShortcut(parse_modifier(name).unwrap());
             for input in ["q", "ctrl-q", "alt-q", "super-q", "ctrl-shift-q", "ctrl-w"] {
                 assert_eq!(
-                    shortcut.matches(&Keystroke::parse(input).unwrap()),
-                    input == key || input == "ctrl-q",
+                    shortcut.matches_quit(&Keystroke::parse(input).unwrap()),
+                    input == key,
                     "{name} {input}"
                 );
             }
         }
         assert!(parse_modifier("unknown").is_none());
+    }
+
+    #[test]
+    fn open_is_only_bound_on_control_desktops() {
+        for modifier in [
+            Modifiers::control(),
+            Modifiers::alt(),
+            Modifiers::super_key(),
+        ] {
+            let shortcut = QuitShortcut(modifier);
+            for input in ["o", "ctrl-o", "super-o", "alt-o", "ctrl-shift-o", "ctrl-q"] {
+                assert_eq!(
+                    shortcut.matches_open(&Keystroke::parse(input).unwrap()),
+                    modifier.control && input == "ctrl-o",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn recognize_tiling_sessions_without_a_modifier() {
+        for name in ["Hyprland", "sway", "i3", "GNOME:i3", "niri", "bspwm"] {
+            assert!(tiling_desktop(name), "{name}");
+        }
+        for name in ["GNOME", "KDE", "xfce", ""] {
+            assert!(!tiling_desktop(name), "{name}");
+        }
     }
 
     #[test]
@@ -252,9 +289,7 @@ mod tests {
         ]"#,
         )
         .unwrap();
-        let shortcut = hypr_shortcut(&binds).unwrap();
-        assert_eq!(shortcut.modifier, Modifiers::super_key());
-        assert_eq!(shortcut.label(), "Ctrl+Q");
+        assert!(hypr_shortcut(&binds).is_none());
         binds[2].non_consuming = true;
         assert_eq!(hypr_shortcut(&binds).unwrap().label(), "Super+Q");
         binds[2].modmask = 8;
@@ -268,9 +303,8 @@ mod tests {
         let cfg = "# set $mod Mod1\nset $mod Mod4\nbindsym $mod+Shift+q kill";
         assert_eq!(i3_shortcut(cfg).unwrap().label(), "Super+Q");
         let cfg = "set $mod Mod1\nbindsym --release $mod+q kill";
-        let shortcut = i3_shortcut(cfg).unwrap();
-        assert_eq!(shortcut.modifier, Modifiers::alt());
-        assert_eq!(shortcut.label(), "Ctrl+Q");
+        assert!(i3_shortcut(cfg).is_none());
+        assert!(i3_shortcut("set $mod Control").is_none());
         assert_eq!(i3_shortcut("set $mod Mod1").unwrap().label(), "Alt+Q");
         assert!(i3_shortcut("set $mod Mod3").is_none());
         assert!(i3_shortcut("# set $mod Mod4").is_none());
