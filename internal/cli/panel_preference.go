@@ -29,6 +29,27 @@ func savePanelMode(dir string, tun bool) error {
 	return config.WriteFileAtomic(filepath.Join(dir, "panel-mode"), []byte(mode), 0600)
 }
 
+func panelExperimental(dir string) *bool {
+	data, err := config.ReadUserFile(dir, "panel-experimental")
+	if err != nil {
+		return nil
+	}
+	switch string(data) {
+	case "on", "off":
+		on := string(data) == "on"
+		return &on
+	}
+	return nil
+}
+
+func savePanelExperimental(dir string, on bool) error {
+	value := "off"
+	if on {
+		value = "on"
+	}
+	return config.WriteFileAtomic(filepath.Join(dir, "panel-experimental"), []byte(value), 0600)
+}
+
 func panelChannel(dir string) (string, error) {
 	cfg, err := config.Load(dir)
 	if err != nil {

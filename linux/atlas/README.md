@@ -5,7 +5,23 @@ the GPUI executable inside `proxy-router`. On first use the panel is written
 to `$XDG_CACHE_HOME/proxy-router/atlas/proxy-router-atlas` (by default under
 `~/.cache`). The launcher checks its contents on each launch and replaces a
 stale or damaged copy. If the graphics driver or a missing library prevents
-startup, the tray logs the failure in `panel.log` and opens the legacy panel.
+startup, the tray logs the failure in `panel.log`.
+
+Choose **Settings → Quit tray** or press **Ctrl+Q** while the panel has
+focus. Both close the panel and tray and leave the routing service running.
+Escape goes back or dismisses the panel.
+
+Atlas also accepts **Super+Q** or **Alt+Q** when it detects that modifier.
+It infers the primary modifier from Hyprland's active bindings and reads
+the usual `set $mod` line from the loaded Sway or i3 configuration.
+Settings shows **Ctrl+Q** if detection is inconclusive or Atlas finds
+that the window manager already uses Mod+Q. Ctrl+Q always remains available
+in the panel.
+
+To override detection, set `PROXY_ROUTER_TRAY_MOD` to `Super`, `Alt` or
+`Ctrl`. Atlas also honors an exported `MODKEY`. For a desktop shortcut
+that works with the panel hidden, bind `proxy-router tray --quit` in
+your window manager.
 
 ## Build from source
 

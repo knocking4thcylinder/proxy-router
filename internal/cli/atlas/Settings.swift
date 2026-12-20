@@ -37,9 +37,6 @@ extension AtlasView {
     func settings(_ s: Snapshot) -> some View {
         VStack(spacing: 0) {
             option("Traffic mode", "globe", s.Tun ? "All traffic" : "Proxy only") { model.show(.mode) }.disabled(s.Busy || s.Foreground)
-            settingSwitch("Auto-switch", "arrow.left.arrow.right", "auto", s.Auto,
-                          hint: "Switch if the server stalls.")
-                .disabled(s.Current.Name.isEmpty || s.Busy)
             Divider().padding(.vertical, 6)
             settingSwitch("Start tray at login", "power", "login", s.Login)
             option("Files and logs", "folder") { model.show(.files) }
@@ -57,6 +54,14 @@ extension AtlasView {
                 option(model.update == nil ? "Check for updates" : "Up to date", "arrow.clockwise") {
                     model.checkUpdate()
                 }.disabled(s.Busy || model.pending)
+            }
+            Divider().padding(.vertical, 6)
+            settingSwitch("Experimental", "bolt", "experimental", s.Experimental)
+                .disabled(s.Busy)
+            if s.Experimental {
+                settingSwitch("Auto-switch", "arrow.left.arrow.right", "auto", s.Auto,
+                              hint: "Switch if the server stalls.")
+                    .disabled(s.Current.Name.isEmpty || s.Busy)
             }
             if !s.Addresses.isEmpty {
                 Divider().padding(.vertical, 8)
@@ -76,15 +81,31 @@ extension AtlasView {
                     }.buttonStyle(Row()).help("Copy address")
                 }
             }
+            settingsFooter(s)
+        }
+    }
+
+    @ViewBuilder func settingsFooter(_ s: Snapshot) -> some View {
+        Divider().padding(.vertical, 6)
+        if model.pending || s.Busy {
             HStack(spacing: 8) {
-                if model.pending || s.Busy { ProgressView().controlSize(.mini).frame(width: 19) }
-                else { Color.clear.frame(width: 19, height: 1) }
+                ProgressView().controlSize(.mini).frame(width: 19)
                 Text(s.Busy ? s.Status : (model.checkingUpdate ? "Checking for updates…" : "Working…"))
                     .font(.caption).foregroundStyle(Color.muted)
                 Spacer()
-            }
-            .padding(8).frame(height: 29)
-            .opacity(model.pending || s.Busy ? 1 : 0)
+            }.padding(.horizontal, 8).frame(height: 43)
+        } else {
+            Button(action: model.quitTray) {
+                HStack(spacing: 8) {
+                    Image(systemName: "rectangle.portrait.and.arrow.right").frame(width: 19).foregroundStyle(Color.muted)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Quit tray")
+                        Text("Leaves the service running").font(.caption).foregroundStyle(Color.muted)
+                    }
+                    Spacer()
+                    Text("⌘Q").foregroundStyle(Color.muted)
+                }
+            }.buttonStyle(Row())
         }
     }
 

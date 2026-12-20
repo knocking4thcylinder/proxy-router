@@ -36,6 +36,10 @@ internal sealed class Demo
                 return state;
             case "power": state.Connected = !state.Connected; break;
             case "mode": state.Tun = q.Enabled; break;
+            case "experimental":
+                state.Experimental = q.Enabled;
+                if (!state.Experimental) state.Auto = false;
+                break;
             case "auto": state.Auto = q.Enabled; break;
             case "catalog": return domains;
             case "apps": return new[] { new ProgramMatch("Telegram", "telegram.exe"), new ProgramMatch("Edge", "msedge.exe") };

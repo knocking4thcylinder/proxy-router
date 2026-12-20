@@ -55,6 +55,14 @@ pub fn commit(label: &'static str, enabled: bool) -> Stateful<Div> {
 }
 
 impl Atlas {
+    pub(super) fn quit_tray(&mut self, cx: &mut Context<Self>) {
+        if self.demo {
+            cx.quit();
+        } else if !self.pending && !self.state.busy {
+            self.action(json!({"Action":"quitTray"}), cx)
+        }
+    }
+
     fn setting(
         &self,
         title: &'static str,
@@ -94,7 +102,11 @@ impl Atlas {
             .aria_toggled(if on { Toggled::True } else { Toggled::False })
             .tab_stop(enabled)
             .child(icon(
-                if action == "auto" { "switch" } else { "power" },
+                match action {
+                    "auto" => "switch",
+                    "experimental" => "flask",
+                    _ => "power",
+                },
                 18.,
                 MUTED,
             ))
@@ -207,13 +219,6 @@ impl Atlas {
                     .flex_1()
                     .overflow_y_scroll()
                     .child(self.setting("Traffic mode", mode, "modes", ready && !s.foreground, cx))
-                    .child(self.switch(
-                        "Auto-switch",
-                        "auto",
-                        s.auto,
-                        ready && !s.current.name.is_empty(),
-                        cx,
-                    ))
                     .child(div().h(px(1.)).my(px(6.)).bg(rgba(0xffffff19)))
                     .child(self.switch("Start tray at login", "login", s.login, !self.pending, cx))
                     .child(self.setting("Files and logs", "", "files", true, cx));
@@ -237,6 +242,18 @@ impl Atlas {
                         cx,
                     ),
                 });
+                list = list
+                    .child(div().h(px(1.)).my(px(6.)).bg(rgba(0xffffff19)))
+                    .child(self.switch("Experimental", "experimental", s.experimental, ready, cx));
+                if s.experimental {
+                    list = list.child(self.switch(
+                        "Auto-switch",
+                        "auto",
+                        s.auto,
+                        ready && !s.current.name.is_empty(),
+                        cx,
+                    ));
+                }
                 if !s.addresses.is_empty() {
                     list = list.child(
                         row()
@@ -271,19 +288,44 @@ impl Atlas {
                         );
                     }
                 }
-                self.sheet("Settings", cx).child(list).child(
+                let shortcut = self.quit_shortcut.label();
+                let quit = button("quit-tray")
+                    .aria_label(format!("Quit tray, {shortcut}"))
+                    .child(icon("quit", 17., MUTED))
+                    .child(
+                        div().flex_1().child("Quit tray").child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child("Leaves the service running"),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(MUTED))
+                            .child(shortcut),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.quit_tray(cx)));
+                let footer = if ready {
+                    quit.into_any_element()
+                } else {
                     row()
-                        .h(px(24.))
+                        .h(px(43.))
                         .text_color(rgb(MUTED))
                         .text_size(px(11.))
-                        .when(s.busy || self.pending, |d| {
-                            d.child(icon("ping", 15., RELAY)).child(if s.busy {
-                                s.status.clone()
-                            } else {
-                                "Working…".into()
-                            })
-                        }),
-                )
+                        .child(icon("ping", 15., RELAY))
+                        .child(if s.busy {
+                            s.status.clone()
+                        } else {
+                            "Working…".into()
+                        })
+                        .into_any_element()
+                };
+                self.sheet("Settings", cx)
+                    .child(list)
+                    .child(div().h(px(1.)).bg(rgba(0xffffff19)))
+                    .child(footer)
             }
         }
     }

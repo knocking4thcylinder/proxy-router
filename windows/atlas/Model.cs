@@ -37,6 +37,7 @@ internal sealed class Snapshot
     public string Problem { get; init; } = "";
     public string Revision { get; init; } = "";
     public bool Auto { get; set; }
+    public bool Experimental { get; set; }
     public Target? Route => Default == "direct" ? null : Current;
     public Server? Find(Target? id) => Servers.FirstOrDefault(s => s.Id == id);
     public string Label(Target? id) => id is null ? "Direct" :

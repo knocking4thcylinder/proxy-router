@@ -56,8 +56,6 @@ internal sealed partial class AtlasWindow
             row.MinHeight = 43;
             body.Children.Add(row);
         }
-        ToggleSetting("\uE8AB", "Auto-switch", data.Auto, data.Current.Name.Length > 0,
-            value => Change(new("auto", Enabled: value), Settings), "Switch if the server stalls.");
         body.Children.Add(Divider());
         if (!router.Preview)
         {
@@ -78,6 +76,12 @@ internal sealed partial class AtlasWindow
                 Perform(async () => { var token = generation; latest = await router.Read<string>(new("check")); if (StillHere(token)) Settings(); }, "Checking for updates…")));
         }
         else body.Children.Add(Hint("Demo · Changes last until the window closes."));
+        body.Children.Add(Divider());
+        ToggleSetting("\uE945", "Experimental", data.Experimental, true,
+            value => Change(new("experimental", Enabled: value), Settings));
+        if (data.Experimental)
+            ToggleSetting("\uE8AB", "Auto-switch", data.Auto, data.Current.Name.Length > 0,
+                value => Change(new("auto", Enabled: value), Settings), "Switch if the server stalls.");
         if (data.Addresses.Count > 0)
         {
             body.Children.Add(Divider());
@@ -91,6 +95,16 @@ internal sealed partial class AtlasWindow
                 Message("Address copied");
                 return Task.CompletedTask;
             })));
+        if (!router.Preview)
+        {
+            body.Children.Add(Divider());
+            var label = new StackPanel { Spacing = 2, Children = { Text("Quit tray") } };
+            if (router.OwnsWorker) label.Children.Add(Text("Stops routing started by the tray", 11, Muted));
+            var quit = ButtonFor(Pair(Horizontal(9, Symbol("\uE8BB"), label), Text("Ctrl+Q", 12, Muted)),
+                "Quit tray", QuitTray);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(quit, "Ctrl+Q");
+            body.Children.Add(quit);
+        }
     }
 
     private void Files()

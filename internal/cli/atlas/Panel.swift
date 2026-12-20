@@ -23,7 +23,7 @@ struct Rule: Decodable {
 struct Snapshot: Decodable {
     let Default: String
     let Status, Icon, Note, Problem, Revision: String
-    let Connected, Foreground, Tun, Busy, Auto, Login, Outdated: Bool
+    let Connected, Foreground, Tun, Busy, Auto, Experimental, Login, Outdated: Bool
     let Current: Target
     let Rules: [Rule]
     let Servers: [Server]
@@ -255,6 +255,15 @@ final class PanelModel: ObservableObject {
                 "Group": destination?.Group ?? "", "Name": destination?.Name ?? ""], to: .home)
     }
 
+    func quitTray() {
+        guard !pending, snapshot?.Busy != true else { return }
+        pending = true
+        request("quitTray") { (_: String?) in
+            // Standalone panels have no tray to send the usual quit command.
+            controller?.stop()
+        }
+    }
+
     func checkUpdate() {
         guard !pending else { return }
         pending = true
@@ -354,7 +363,13 @@ private final class Controller: NSObject, NSWindowDelegate {
         }
     }
 
+    @objc func quitTray(_ sender: Any?) {
+        guard window.isKeyWindow else { return }
+        model.quitTray()
+    }
+
     func stop() {
+        guard !stopping else { return }
         stopping = true
         NSApp.stop(nil)
         if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero,
@@ -370,7 +385,14 @@ public func atlasRun(_ x: Int32, _ y: Int32, _ anchored: Int32) {
     precondition(Thread.isMainThread)
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
+    let owner = Controller()
+    controller = owner
     let menu = NSMenu()
+    let application = NSMenu()
+    let quit = application.addItem(withTitle: "Quit tray", action: #selector(Controller.quitTray(_:)), keyEquivalent: "q")
+    quit.keyEquivalentModifierMask = .command
+    quit.target = owner
+    menu.addItem(withTitle: "Proxy Router", action: nil, keyEquivalent: "").submenu = application
     let edit = NSMenu()
     for (name, action, key) in [("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
                                 ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
@@ -378,8 +400,7 @@ public func atlasRun(_ x: Int32, _ y: Int32, _ anchored: Int32) {
     }
     menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
     app.mainMenu = menu
-    controller = Controller()
-    controller?.run(anchored == 0 ? nil : NSPoint(x: Int(x), y: Int(y)))
+    owner.run(anchored == 0 ? nil : NSPoint(x: Int(x), y: Int(y)))
 }
 
 @_cdecl("atlas_command")

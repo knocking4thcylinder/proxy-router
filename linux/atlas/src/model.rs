@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub struct State {
     pub status: String,
     pub auto: bool,
+    pub experimental: bool,
     pub login: bool,
     pub outdated: bool,
     pub addresses: BTreeMap<String, String>,

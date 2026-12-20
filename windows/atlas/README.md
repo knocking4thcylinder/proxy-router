@@ -15,7 +15,9 @@ desktop runtimes.
 The first command opens the panel. The second starts it hidden in the
 notification area. Additional launches reuse the same panel for the same
 config directory. Left-click toggles the panel. Right-click opens the
-menu. Escape goes back or hides the panel.
+menu. Escape goes back or hides the panel. Choose **Settings → Quit tray**
+or press **Ctrl+Q** with the panel focused to exit the tray and stop any
+routing worker it started.
 
 Add a server with the CLI first. Use **Default route** to search, save and
 test servers. **Add rule** accepts services, domains, apps, commands,

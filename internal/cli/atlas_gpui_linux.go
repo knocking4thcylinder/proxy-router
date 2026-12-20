@@ -26,9 +26,6 @@ func init() {
 // via inherited pipes, with one JSON object per line in each direction.
 func runGPUI(p *panel, ln net.Listener) error {
 	path, err := atlasPath(p.t.exe)
-	if errors.Is(err, exec.ErrNotFound) {
-		return p.runFyne(ln)
-	}
 	if err == nil {
 		var args []string
 		if p.anchor != nil {
@@ -49,9 +46,8 @@ func runGPUI(p *panel, ln net.Listener) error {
 		}
 		err = startErr
 	}
-	notify("Atlas could not start", fmt.Sprintf("%v. Opening the fallback panel.", err))
-	fmt.Fprintf(os.Stderr, "Atlas unavailable, opening the legacy panel: %v\n", err)
-	return p.runFyne(ln)
+	notify("Atlas could not start", err.Error())
+	return fmt.Errorf("Atlas unavailable: %w", err)
 }
 
 var errNeedsX11 = errors.New("Wayland compositor lacks layer shell support")
@@ -190,12 +186,12 @@ func writeDesktopIcons(w io.Writer, apps []desktopApp) {
 		}
 		seen[app.Process] = true
 		icon := desktopIcon(app.Process)
-		if icon == nil || len(icon.Content()) > 128<<10 {
+		if len(icon) == 0 || len(icon) > 128<<10 {
 			continue
 		}
-		icons[app.Process] = icon.Content()
-		remaining -= len(icon.Content())
-		batch += len(icon.Content())
+		icons[app.Process] = icon
+		remaining -= len(icon)
+		batch += len(icon)
 		if batch >= 128<<10 {
 			if enc.Encode(map[string]any{"Command": "icons", "Icons": icons}) != nil || remaining <= 0 {
 				return
@@ -263,7 +259,7 @@ func (p *panel) serveGPUI(w io.Writer, requests <-chan []byte, last []byte) erro
 			switch q.Action {
 			case "power", "mode", "select", "default", "favorite", "ping", "fastest",
 				"catalog", "apps", "commands", "validate", "save", "delete", "section", "sectionTarget",
-				"login", "auto", "folder", "config", "log", "rules", "restart", "check", "update":
+				"login", "experimental", "auto", "folder", "config", "log", "rules", "restart", "check", "update", "quitTray":
 				value, err := p.atlasAction(q)
 				result := map[string]any{"Command": "done", "Action": q.Action, "Result": value}
 				// The command can start an asynchronous tray operation.
