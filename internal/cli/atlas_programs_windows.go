@@ -26,7 +26,14 @@ func windowsPrograms(commands bool) []desktopApp {
 		items = append(items, desktopApp{strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)), name})
 	}
 	if commands {
-		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		dirs := filepath.SplitList(os.Getenv("PATH"))
+		if home, err := os.UserHomeDir(); err == nil {
+			dirs = append(dirs, managedCommandDirs(home)...)
+			for _, p := range []string{"bin", ".local/bin", ".cargo/bin", "go/bin", ".bun/bin", "scoop/shims"} {
+				dirs = append(dirs, filepath.Join(home, p))
+			}
+		}
+		for _, dir := range dirs {
 			if !filepath.IsAbs(dir) || strings.HasPrefix(dir, `\\`) {
 				continue
 			}

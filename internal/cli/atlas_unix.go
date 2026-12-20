@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -25,13 +26,16 @@ func (p *panel) atlasState() (atlasState, error) {
 		Status: m.status, Icon: m.icon, Problem: m.actionErr,
 		Connected: m.connected, Foreground: m.foreground, Tun: m.tun, Busy: m.busy,
 		Auto: m.auto || m.autoSet, Login: m.autostart, Outdated: m.outdated,
-		Current:   serverID{m.selGroup, m.selName},
-		Default:   "proxy",
+		Current: serverID{m.selGroup, m.selName},
+
 		Addresses: map[string]string{}, Rules: []atlasRule{}, Servers: []atlasServer{},
 	}
 	if cfg, cfgErr := config.Load(t.dir); cfgErr == nil {
 		if rules, rulesErr := config.LoadRules(cfg.RulesPath()); rulesErr == nil {
 			a.Default = rules.Default
+		} else {
+			a.Problem = rulesErr.Error()
+			a.Default = ""
 		}
 	}
 	if m.configErr != "" {
@@ -69,6 +73,11 @@ func (p *panel) atlasState() (atlasState, error) {
 func (p *panel) atlasAction(q atlasRequest) (any, error) {
 	t := p.t
 	switch q.Action {
+	case "select", "default", "auto":
+		if t.model().busy {
+			return nil, errors.New("An action is already running")
+		}
+		return q.applyAtlas(t.dir, &p.prefs, t.selectServer)
 	case "state":
 		return p.atlasState()
 	case "resources":
@@ -100,20 +109,36 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 		}
 		openText(e.cfg.RulesPath())
 	case "fastest":
-		t.run("Testing servers…", false, "use", "--fastest")
+		if !t.beginAction("Testing servers…") {
+			return nil, errors.New("An action is already running")
+		}
+		defer t.endAction()
+		cmd := exec.Command(t.exe, "--dir", t.dir, "use", "--fastest")
+		if _, err := cmd.Output(); err != nil {
+			if exit, ok := err.(*exec.ExitError); ok && len(exit.Stderr) > 0 {
+				return nil, errors.New(lastLines(string(exit.Stderr), 4))
+			}
+			return nil, err
+		}
+		return nil, p.fastestSelected(t.dir)
 	case "ping":
 		e, err := loadFromDir(t.dir)
 		if err != nil {
 			return nil, err
 		}
-		if t.beginAction("Testing servers…") {
-			go func() {
-				defer t.endAction()
-				opts, _ := e.pingOptions(16)
-				opts.DownloadURL = ""
-				results := engine.Ping(context.Background(), e.state.Entries(), opts)
-				saveScanCache(t.dir, results, false, time.Now())
-			}()
+		if !t.beginAction("Testing servers…") {
+			return nil, errors.New("An action is already running")
+		}
+		defer t.endAction()
+		if len(e.state.Entries()) == 0 {
+			return nil, errors.New("No servers to test")
+		}
+		opts, _ := e.pingOptions(16)
+		opts.DownloadURL = ""
+		results := engine.Ping(context.Background(), e.state.Entries(), opts)
+		saveScanCache(t.dir, results, false, time.Now())
+		if _, ok := pickFastest(results); !ok {
+			return nil, errors.New("No server responded")
 		}
 	case "power", "mode", "update", "restart":
 		m := t.model()
@@ -143,10 +168,7 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 				break
 			}
 			if !m.connected {
-				t.mu.Lock()
-				t.wantTUN = &q.Enabled
-				t.mu.Unlock()
-				break
+				return nil, savePanelMode(t.dir, q.Enabled)
 			}
 			t.run("Switching mode…", true, "start", modeFlag(q.Enabled))
 		} else {

@@ -22,6 +22,25 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/update"
 )
 
+func managedCommandDirs(home string) []string {
+	root := filepath.Join(home, ".t3", "tools")
+	tools, _ := os.ReadDir(root)
+	var dirs []string
+	for _, tool := range tools {
+		if !tool.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, tool.Name(), runtime.GOOS+"-"+runtime.GOARCH, "versions")
+		versions, _ := os.ReadDir(dir)
+		for _, version := range versions {
+			if version.IsDir() {
+				dirs = append(dirs, filepath.Join(dir, version.Name()))
+			}
+		}
+	}
+	return dirs
+}
+
 type appMatch struct {
 	label, tab, example, path string
 }

@@ -105,6 +105,19 @@ pub struct Input {
 }
 
 impl Atlas {
+    pub(super) fn focus_page(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self
+            .active_field()
+            .map(|f| &self.fields[f as usize])
+            .unwrap_or(&self.focus);
+        window.focus(handle, cx);
+    }
+    fn field_focus(&self) -> &FocusHandle {
+        self.input
+            .field
+            .map(|f| &self.fields[f as usize])
+            .unwrap_or(&self.focus)
+    }
     fn active_field(&self) -> Option<Field> {
         match self.page {
             Page::Editor if !self.draft.section_focus => Some(Field::Name),
@@ -157,13 +170,7 @@ impl Atlas {
         let Some((text, input)) = self.editing() else {
             return;
         };
-        let insert: String = new
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect();
+        let insert: String = new.chars().filter(|c| !c.is_control()).collect();
         if input.marked.is_none() {
             if input.undo.len() >= 100 {
                 input.undo.remove(0);
@@ -189,7 +196,7 @@ impl Atlas {
                 };
             }
         }
-        window.notify_text_input_changed(&self.focus);
+        window.notify_text_input_changed(self.field_focus());
         cx.notify();
     }
     pub fn input_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
@@ -230,7 +237,7 @@ impl Atlas {
                     to.push((std::mem::replace(text, old), *s));
                     *s = sel;
                     input.marked = None;
-                    window.notify_text_input_changed(&self.focus);
+                    window.notify_text_input_changed(self.field_focus());
                 }
             }
             "home" | "end" => s.move_to(if k.key == "home" { 0 } else { text.len() }, shift),
@@ -257,14 +264,14 @@ impl Atlas {
             _ => return, // Printable keys and IME commits go through EntityInputHandler.
         }
         cx.stop_propagation();
-        window.notify_text_selection_changed(&self.focus);
+        window.notify_text_selection_changed(self.field_focus());
         cx.notify();
     }
 }
 
 impl Atlas {
     pub fn text_field(&self, field: Field, hint: &str, cx: &mut Context<Self>) -> Stateful<Div> {
-        let active = self.input.field == Some(field);
+        let active = self.input.field == Some(field) && self.field_focused;
         let search = matches!(field, Field::Server | Field::Match);
         let value = self.contents(field).to_owned();
         let hint = hint.to_owned();
@@ -276,7 +283,14 @@ impl Atlas {
         let hit = layout.clone();
         let selection = self.input.selection;
         let entity = cx.entity();
-        let focus = self.focus.clone();
+        let focus = self.fields[field as usize].clone();
+        let caption = match field {
+            Field::Name => "Rule name",
+            Field::Group => "Group",
+            _ => &hint,
+        }
+        .to_owned();
+        let aria = value.clone();
         let marked = self.input.marked.clone();
         let content = canvas(
             |_, _, _| (),
@@ -322,7 +336,12 @@ impl Atlas {
                 };
                 if active {
                     let r = selection.range();
-                    let x = l.x(r.start);
+                    let x = l.x(r.start)
+                        + if r.is_empty() && r.start > 0 {
+                            px(1.)
+                        } else {
+                            px(0.)
+                        };
                     let w = if r.is_empty() {
                         px(1.5)
                     } else {
@@ -334,7 +353,10 @@ impl Atlas {
                         rgba(0x9285ff70)
                     };
                     window.paint_quad(fill(
-                        Bounds::new(point(x, origin.y), size(w, bounds.size.height)),
+                        Bounds::new(
+                            point(x, origin.y + px(2.)),
+                            size(w, bounds.size.height - px(4.)),
+                        ),
                         color,
                     ));
                     if let Some(r) = marked {
@@ -361,8 +383,16 @@ impl Atlas {
         .size_full();
         row()
             .id(("input", field as usize))
+            .track_focus(&self.fields[field as usize])
+            .role(if search {
+                Role::SearchInput
+            } else {
+                Role::TextInput
+            })
+            .aria_label(caption)
+            .aria_value(aria)
             .when(!search, |d| d.flex_1().min_w_0())
-            .h(px(if search { 34. } else { 36. }))
+            .h(px(if search { 38. } else { 36. }))
             .bg(rgb(0x14151a))
             .border_1()
             .border_color(if active { rgb(RELAY) } else { rgba(0xffffff19) })
@@ -376,12 +406,32 @@ impl Atlas {
                     .overflow_hidden()
                     .child(content),
             )
+            .when(search && !self.contents(field).is_empty(), |d| {
+                d.child(
+                    picker::button("clear")
+                        .size(px(22.))
+                        .px_0()
+                        .justify_center()
+                        .aria_label("Clear search")
+                        .child(picker::icon("clear", 15., MUTED))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            window.focus(&this.fields[field as usize], cx);
+                            this.sync_input();
+                            this.input.selection = Selection {
+                                anchor: 0,
+                                head: this.contents(field).len(),
+                            };
+                            this.insert(None, "", false, None, window, cx)
+                        })),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     if matches!(field, Field::Name | Field::Group) {
                         this.draft.section_focus = field == Field::Group;
                     }
+                    window.focus(&this.fields[field as usize], cx);
                     this.sync_input();
                     this.input.layout = hit.clone();
                     let Some((text, input)) = this.editing() else {
@@ -411,7 +461,7 @@ impl Atlas {
                         input.selection.move_to(pos, event.modifiers.shift);
                     }
                     window.request_virtual_keyboard();
-                    window.notify_text_selection_changed(&this.focus);
+                    window.notify_text_selection_changed(this.field_focus());
                     cx.notify()
                 }),
             )
@@ -424,7 +474,7 @@ impl Atlas {
                     {
                         this.input.selection.head =
                             l.index(event.position.x).min(this.contents(field).len());
-                        window.notify_text_selection_changed(&this.focus);
+                        window.notify_text_selection_changed(this.field_focus());
                         cx.notify()
                     }
                 }),
@@ -477,7 +527,7 @@ impl EntityInputHandler for Atlas {
                 anchor: r.start,
                 head: r.end,
             };
-            window.notify_text_selection_changed(&self.focus);
+            window.notify_text_selection_changed(self.field_focus());
             cx.notify();
         }
     }
@@ -492,7 +542,7 @@ impl EntityInputHandler for Atlas {
     }
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.marked = None;
-        window.notify_text_input_changed(&self.focus);
+        window.notify_text_input_changed(self.field_focus());
         cx.notify();
     }
     fn replace_text_in_range(

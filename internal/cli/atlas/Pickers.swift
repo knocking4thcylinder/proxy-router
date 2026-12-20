@@ -7,6 +7,8 @@ extension AtlasView {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
             TextField(placeholder, text: $model.query).textFieldStyle(.plain)
                 .focused($searching).onSubmit(submit)
+                .accessibilityLabel(placeholder)
+                .task { await Task.yield(); searching = true }
             if !model.query.isEmpty {
                 Button { model.query = ""; searching = true } label: { Image(systemName: "xmark.circle.fill") }
                     .accessibilityLabel("Clear search")
@@ -26,6 +28,7 @@ extension AtlasView {
                                     in: RoundedRectangle(cornerRadius: 9))
                         .contentShape(Rectangle())
                 }.foregroundStyle(value == selection.wrappedValue ? Color.ink : Color.muted)
+                    .accessibilityAddTraits(value == selection.wrappedValue ? .isSelected : [])
             }
         }.font(.system(size: 13, weight: .medium))
     }
@@ -49,9 +52,17 @@ extension AtlasView {
             search(prompt) {
                 if kind == "IP" || (kind == "Services" && query.contains(".")) {
                     model.draft(kind, query)
+                } else if kind == "Services" {
+                    let names = model.domains.keys.filter { name in
+                        name.localizedCaseInsensitiveContains(query) ||
+                        model.domains[name, default: []].contains { $0.localizedCaseInsensitiveContains(query) }
+                    }
+                    if let name = names.first(where: { $0.caseInsensitiveCompare(query) == .orderedSame }) ?? (names.count == 1 ? names.first : nil) {
+                        model.draft("Preset", name)
+                    }
                 } else if let items = model.programs[kind] {
                     let matches = programs(items, matching: query)
-                    if matches.count == 1, let program = matches.first {
+                    if let program = matches.first(where: { $0.Name.caseInsensitiveCompare(query) == .orderedSame || $0.Process == query }) ?? (matches.count == 1 ? matches.first : nil) {
                         model.draft(kind, program.Process)
                     } else if matches.isEmpty && query.hasPrefix("/") {
                         model.draft(kind, query)
@@ -131,7 +142,8 @@ extension AtlasView {
                         if s.Default == "direct" { Image(systemName: "checkmark") }
                         else { Text("Bypass the proxy").foregroundStyle(Color.muted).font(.caption) }
                     }
-                }.buttonStyle(Row(selected: s.Default == "direct"))
+                }.buttonStyle(Row(selected: s.Default == "direct")).disabled(s.Busy || model.pending)
+                    .accessibilityAddTraits(s.Default == "direct" ? .isSelected : [])
             } else {
                 if model.page == .route, model.editing?.Blocked == true {
                     Text("Server unavailable. This rule blocks traffic until you choose another route.")
@@ -142,23 +154,23 @@ extension AtlasView {
                         if model.direct { Image(systemName: "checkmark") }
                         else { Text("Bypass the proxy").foregroundStyle(Color.muted).font(.caption) }
                     }
-                }.buttonStyle(Row(selected: model.direct))
+                }.buttonStyle(Row(selected: model.direct)).accessibilityAddTraits(model.direct ? .isSelected : [])
             }
             search("Search servers") {
-                if matches.count == 1, let server = matches.first { choose(server) }
+                if !s.Busy && !model.pending, matches.count == 1, let server = matches.first { choose(server) }
             }
             HStack {
                 tabs(["All","Saved","Recent"], $model.scope)
                 Button { model.change("ping") } label: {
                     Image(systemName: "waveform.path.ecg").frame(width: 32, height: 32)
-                }.disabled(s.Busy).help("Measure latency").accessibilityLabel("Measure latency")
+                }.disabled(s.Busy || model.pending || s.Servers.isEmpty).help("Measure latency").accessibilityLabel("Measure latency")
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if global && model.scope == "All" && model.query.isEmpty {
                         Button { model.change("fastest", to: .home) } label: {
                             Label("Fastest available", systemImage: "bolt")
-                        }.buttonStyle(Row()).disabled(s.Busy)
+                        }.buttonStyle(Row()).disabled(s.Busy || model.pending || s.Servers.isEmpty)
                     }
                     if matches.isEmpty { Text("No matching servers").foregroundStyle(Color.muted).padding() }
                     ForEach(Array(matches.enumerated()), id: \.offset) { _, server in
@@ -186,13 +198,14 @@ extension AtlasView {
                     Text(server.Latency).font(.caption).foregroundStyle(Color.muted).fixedSize()
                     if selected { Image(systemName: "checkmark").foregroundStyle(Color.relay) }
                 }
-            }.buttonStyle(Row(selected: selected)).help(server.Group + " / " + server.Name)
+            }.buttonStyle(Row(selected: selected)).disabled(model.pending || model.snapshot?.Busy == true)
+                .accessibilityAddTraits(selected ? .isSelected : []).help(server.Group + " / " + server.Name)
             Button {
                 model.change("favorite", ["Group": server.Group, "Name": server.Name, "Enabled": !server.Saved])
             } label: {
                 Image(systemName: server.Saved ? "star.fill" : "star")
                     .foregroundStyle(server.Saved ? Color.relay : Color.muted).frame(width: 26, height: 36)
-            }.accessibilityLabel(server.Saved ? "Unsave server" : "Save server")
+            }.accessibilityLabel((server.Saved ? "Unsave " : "Save ") + server.Label).disabled(model.pending)
         }
     }
 

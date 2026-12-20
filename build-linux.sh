@@ -17,6 +17,6 @@ strip -o "$bundle" "$CARGO_TARGET_DIR/release/proxy-router-atlas"
 if [[ ${1:-} == --test ]]; then
   shift
   cargo test --locked --release --manifest-path linux/atlas/Cargo.toml
-  go test -tags atlas ./internal/cli -run 'TestGPUI|TestAtlasLinux'
+  go test -tags atlas ./internal/cli -run 'TestGPUI|TestAtlas|TestPanel|TestPreparePanelDisplay|TestRestorePanelWayland|TestTray'
 fi
 go build -tags atlas "$@"

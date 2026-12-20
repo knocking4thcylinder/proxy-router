@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -97,6 +98,68 @@ func LoadRules(path string) (*Rules, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rules file: %w (create one with `proxy-router init`)", err)
 	}
+	return parseRules(path, data)
+}
+
+// SetDefaultRoute edits the root mapping only. An outbound can be quoted,
+// commented, or share its name with a pool. Validate before committing.
+func SetDefaultRoute(path, value string) error {
+	data, err := readPath(path, maxConfig)
+	if err != nil {
+		return err
+	}
+	before, err := parseRules(path, data)
+	if err != nil {
+		return err
+	}
+	if before.Default == value {
+		return nil
+	}
+	var doc yaml.Node
+	if err = yaml.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return fmt.Errorf("%s: expected a routing mapping", path)
+	}
+	root := doc.Content[0]
+	var target *yaml.Node
+	for i := 0; i < len(root.Content); i += 2 {
+		if root.Content[i].Value == "default" {
+			target = root.Content[i+1]
+			break
+		}
+	}
+	if target == nil {
+		target = &yaml.Node{}
+		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "default"}, target)
+	}
+	if target.Anchor != "" {
+		return fmt.Errorf("cannot change an anchored default route without changing its aliases")
+	}
+	target.Kind = yaml.ScalarNode
+	target.Alias = nil
+	target.SetString(value)
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err = enc.Encode(&doc); err != nil {
+		return err
+	}
+	if err = enc.Close(); err != nil {
+		return err
+	}
+	after, err := parseRules(path, buf.Bytes())
+	if err != nil {
+		return err
+	}
+	if after.Default != value || buf.Len() > maxConfig {
+		return fmt.Errorf("invalid routing update")
+	}
+	return WriteFileAtomic(path, buf.Bytes(), 0600)
+}
+
+func parseRules(path string, data []byte) (*Rules, error) {
 	r := &Rules{Default: "proxy", DomainStrategy: "IPIfNonMatch"}
 	if err := decodeStrict(data, r); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

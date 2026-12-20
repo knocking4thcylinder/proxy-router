@@ -28,6 +28,7 @@ internal sealed class Snapshot
     public Server[] Servers { get; init; } = [];
     public List<Rule> Rules { get; init; } = [];
     public Dictionary<string, string> Addresses { get; init; } = [];
+    public long UpdateSeconds { get; init; }
     public bool Tun { get; set; }
     public bool Connected { get; set; }
     public string Default { get; set; } = "proxy";

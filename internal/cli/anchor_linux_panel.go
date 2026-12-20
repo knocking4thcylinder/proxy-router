@@ -5,7 +5,9 @@ package cli
 import (
 	"context"
 	"math"
+	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,9 +27,8 @@ const (
 	margin = 6
 )
 
-// preparePanelProcess forces Fyne onto XWayland before it initializes GLFW:
-// a Wayland window cannot be moved by the application, so the panel could
-// not anchor to the tray icon. Systems without XWayland keep the default.
+// Atlas needs the desktop's native Wayland session for keyboard focus and
+// dismissal. Keep X11 available for Fyne, which positions its window via GLFW.
 func preparePanelProcess() {
 	preparePanelDisplay(panelSessionEnvironment)
 }
@@ -36,8 +37,14 @@ func preparePanelDisplay(session func() []string) {
 	display, auth := os.Getenv("DISPLAY"), os.Getenv("XAUTHORITY")
 	_, err := os.Stat(auth)
 	missingAuth := auth == "" || os.IsNotExist(err)
-	if display == "" || missingAuth {
+	name := os.Getenv("WAYLAND_DISPLAY")
+	runtime := os.Getenv("XDG_RUNTIME_DIR")
+	needWayland := os.Getenv("XDG_SESSION_TYPE") != "x11" && (name == "" || (filepath.Base(name) == name && filepath.IsAbs(runtime) && !livePanelSocket(filepath.Join(runtime, name))))
+	if display == "" || missingAuth || needWayland {
 		env := session()
+		if needWayland {
+			restorePanelWayland(display, env)
+		}
 		if display == "" {
 			display = panelSessionDisplay(os.Getenv("WAYLAND_DISPLAY"), env)
 			if display == "" {
@@ -50,6 +57,55 @@ func preparePanelDisplay(session func() []string) {
 		}
 	}
 	_ = os.Setenv("FYNE_PLATFORM", "x11")
+}
+
+func livePanelSocket(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return false
+	}
+	conn, err := net.DialTimeout("unix", path, 100*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+func sameDisplay(a, b string) bool { return strings.TrimSuffix(a, ".0") == strings.TrimSuffix(b, ".0") }
+
+// A tray launched from a tty can inherit the user bus without a compositor.
+// Only adopt the user's current socket for a matching local desktop. Never
+// redirect an SSH-forwarded display or a nested session to another desktop.
+func restorePanelWayland(display string, env []string) {
+	if display != "" && !sameDisplay(display, panelSessionDisplay("", env)) {
+		return
+	}
+	if kind := panelSessionValue(env, "XDG_SESSION_TYPE"); kind != "" && kind != "wayland" {
+		return
+	}
+	dir := panelSessionValue(env, "XDG_RUNTIME_DIR")
+	if local := os.Getenv("XDG_RUNTIME_DIR"); local != "" {
+		if dir != "" && dir != local {
+			return
+		}
+		dir = local
+	}
+	name := panelSessionValue(env, "WAYLAND_DISPLAY")
+	if !filepath.IsAbs(dir) || name == "" {
+		return
+	}
+	socket := filepath.Join(dir, filepath.Base(name))
+	// libwayland accepts both a socket name and an absolute socket path.
+	if name != filepath.Base(name) && name != socket {
+		return
+	}
+	if !livePanelSocket(socket) {
+		return
+	}
+	_ = os.Setenv("XDG_RUNTIME_DIR", dir)
+	_ = os.Setenv("WAYLAND_DISPLAY", name)
+	_ = os.Setenv("XDG_SESSION_TYPE", "wayland")
 }
 
 // A tray started outside Plasma can receive clicks over the user bus without
@@ -86,7 +142,7 @@ func panelSessionDisplay(wayland string, env []string) string {
 func panelXAuthority(display string, env []string) string {
 	current := panelSessionValue(env, "DISPLAY")
 	path := panelSessionValue(env, "XAUTHORITY")
-	if current == display && path != "" {
+	if sameDisplay(current, display) && path != "" {
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path
 		}

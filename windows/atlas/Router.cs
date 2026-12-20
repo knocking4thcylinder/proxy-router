@@ -13,7 +13,8 @@ internal sealed class Router : IDisposable
     private readonly SemaphoreSlim pipe = new(1, 1);
     private Process? bridge, worker;
     private EventWaitHandle? stop;
-    private bool? mode;
+    private bool stopping;
+    public Action<string>? Progress { get; set; }
     public bool Preview => demo != null;
     public bool OwnsWorker => worker is { HasExited: false };
     public bool RestartRequired { get; private set; }
@@ -88,7 +89,6 @@ internal sealed class Router : IDisposable
     public async Task<Snapshot> Refresh()
     {
         var snapshot = await Read<Snapshot>(new("state"));
-        if (!snapshot.Connected && mode.HasValue) snapshot.Tun = mode.Value;
         if (worker is { HasExited: true })
         {
             var exit = worker.ExitCode;
@@ -104,26 +104,59 @@ internal sealed class Router : IDisposable
         {
             if (state.Connected && !OwnsWorker)
                 throw new InvalidOperationException("Stop the routing session in its terminal first.");
+            if (worker is { HasExited: true }) ReleaseWorker();
             bool running = OwnsWorker;
-            bool tunnel = request.Action == "mode" ? request.Enabled : mode ?? state.Tun;
+            bool tunnel = request.Action == "mode" ? request.Enabled : state.Tun;
             bool start = request.Action == "restart" || (request.Action == "power" ? !running : running);
+            if (start && RestartRequired) throw new InvalidOperationException("Reopen Proxy Router to finish the update first.");
             if (start && tunnel && !File.Exists(Path.Combine(Path.GetDirectoryName(cli)!, "wintun.dll"))
                 && !File.Exists(Path.Combine(Environment.SystemDirectory, "wintun.dll")))
                 throw new FileNotFoundException("All traffic requires wintun.dll beside proxy-router.exe.");
-            if (running) await Stop();
-            if (request.Action == "mode") mode = request.Enabled;
-            if (start) Start(tunnel);
+            if (start)
+            {
+                try { await Start(tunnel); }
+                catch (Exception failure) when (running && worker == null)
+                {
+                    // A post-handoff failure can still occur while binding the new listeners.
+                    try { await Start(state.Tun); }
+                    catch (Exception rollback) { throw new IOException($"{failure.Message} Could not restore routing. {rollback.Message}", rollback); }
+                    throw;
+                }
+            }
+            else if (running) await Stop();
+            if (request.Action == "mode") await Read<object?>(request);
+            return;
+        }
+        if (!Preview && request.Action == "update")
+        {
+            if (OwnsWorker || state.Connected) throw new InvalidOperationException("Disconnect before installing this update.");
+            var channel = await Read<string>(new("channel"));
+            var start = Command("update", "--password-dialog");
+            if (channel.Length > 0) { start.ArgumentList.Add("--channel"); start.ArgumentList.Add(channel); }
+            start.RedirectStandardOutput = start.RedirectStandardError = true;
+            using var child = Process.Start(start) ?? throw new IOException("Could not start the updater.");
+            var errors = child.StandardError.ReadToEndAsync();
+            while (await child.StandardOutput.ReadLineAsync() is string line)
+                if (line.StartsWith("Downloading ") || line.StartsWith("verifying ")) Progress?.Invoke(line);
+            await child.WaitForExitAsync();
+            var reason = (await errors).Trim();
+            if (child.ExitCode != 0) throw new IOException(reason.Length > 0 ? reason : $"Update exited with code {child.ExitCode}.");
+            RestartRequired = true;
             return;
         }
         await Read<object?>(request);
-        if (request.Action == "update") RestartRequired = true;
     }
 
-    private void Start(bool tunnel)
+    public void Relaunch(bool hidden) => Process.Start(Command(hidden ? "tray" : "panel"))?.Dispose();
+
+    private async Task Start(bool tunnel)
     {
+        if (stopping) throw new InvalidOperationException("The previous worker is still stopping.");
         var name = @"Local\ProxyRouter.Stop." + Guid.NewGuid().ToString("N");
-        stop = new EventWaitHandle(false, EventResetMode.ManualReset, name);
-        var start = Command("panel", "worker", name, "--parent", Environment.ProcessId.ToString());
+        using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, name + ".Ready");
+        using var begin = new EventWaitHandle(false, EventResetMode.ManualReset, name + ".Start");
+        var cancel = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+        var start = Command("panel", "worker", name, "--staged", "--parent", Environment.ProcessId.ToString());
         if (tunnel)
         {
             start.ArgumentList.Add("--tun");
@@ -131,19 +164,71 @@ internal sealed class Router : IDisposable
             start.Verb = "runas";
             start.WindowStyle = ProcessWindowStyle.Hidden;
         }
-        try { worker = Process.Start(start) ?? throw new IOException("Could not start routing."); }
-        catch { ReleaseWorker(); throw; }
+        Process? next = null;
+        try
+        {
+            next = Process.Start(start) ?? throw new IOException("Could not start routing.");
+            var until = Environment.TickCount64 + 20000;
+            while (!ready.WaitOne(0))
+            {
+                if (next.HasExited || Environment.TickCount64 > until)
+                    throw new IOException("Worker could not prepare. Check the service log.");
+                await Task.Delay(50);
+            }
+            if (worker != null) await Stop();
+            begin.Set();
+            until = Environment.TickCount64 + 20000;
+            while (!next.HasExited && Environment.TickCount64 < until)
+            {
+                var state = await Read<Snapshot>(new("state"));
+                if (state.Connected && state.Tun == tunnel && !next.HasExited)
+                {
+                    worker = next;
+                    stop = cancel;
+                    return;
+                }
+                await Task.Delay(150);
+            }
+            throw new IOException("Routing did not start. Check the service log.");
+        }
+        catch
+        {
+            cancel.Set();
+            if (next != null)
+            {
+                if (!await Task.Run(() => next.WaitForExit(5000)) && worker == null)
+                {
+                    // A timed-out startup may still hold the tunnel. Keep its
+                    // handles until it exits so rollback cannot race it.
+                    worker = next;
+                    stop = cancel;
+                    stopping = true;
+                    throw new IOException("Routing failed to start and is still stopping. Check the service log.");
+                }
+                next.Dispose();
+            }
+            cancel.Dispose();
+            throw;
+        }
     }
 
     private async Task Stop()
     {
+        if (stopping) throw new InvalidOperationException("Waiting for routing to stop. Check the service log.");
+        stopping = true;
         stop!.Set();
-        await worker!.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
-        ReleaseWorker();
+        try { await worker!.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20)); }
+        catch (TimeoutException)
+        {
+            // Keep ownership until exit. A second worker must never race a live tunnel.
+            throw new IOException("Routing has not stopped after 20 seconds. Check the service log before retrying.");
+        }
+        finally { if (worker is { HasExited: true }) ReleaseWorker(); }
     }
 
     private void ReleaseWorker()
     {
+        stopping = false;
         worker?.Dispose();
         worker = null;
         stop?.Dispose();
@@ -153,6 +238,7 @@ internal sealed class Router : IDisposable
     public void Dispose()
     {
         stop?.Set();
+        worker?.WaitForExit(20000);
         ReleaseWorker();
         if (bridge != null)
         {

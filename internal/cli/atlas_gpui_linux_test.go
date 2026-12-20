@@ -5,8 +5,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"testing"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
@@ -20,7 +22,7 @@ func TestGPUIBridge(t *testing.T) {
 	requests <- []byte(`{"Action":"default","Direct":true}`)
 	close(requests)
 	var output bytes.Buffer
-	if err := p.serveGPUI(&output, nil, requests, nil); err != nil {
+	if err := p.serveGPUI(&output, requests, nil); err != nil {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(&output)
@@ -41,7 +43,7 @@ func TestGPUIRejectsUnsupportedActions(t *testing.T) {
 	requests := make(chan []byte, 1)
 	requests <- []byte(`{"Action":"unsupported"}`)
 	close(requests)
-	if err := p.serveGPUI(&bytes.Buffer{}, nil, requests, nil); err == nil {
+	if err := p.serveGPUI(&bytes.Buffer{}, requests, nil); err == nil {
 		t.Fatal("accepted unknown action")
 	}
 }
@@ -67,7 +69,7 @@ func TestGPUIAddRule(t *testing.T) {
 	requests <- request
 	close(requests)
 	var out bytes.Buffer
-	if err = p.serveGPUI(&out, nil, requests, nil); err != nil {
+	if err = p.serveGPUI(&out, requests, nil); err != nil {
 		t.Fatal(err)
 	}
 	d := json.NewDecoder(&out)
@@ -100,7 +102,7 @@ func TestGPUIEditAndGroupLifecycle(t *testing.T) {
 		in <- data
 		close(in)
 		var buf bytes.Buffer
-		if err = p.serveGPUI(&buf, nil, in, nil); err != nil {
+		if err = p.serveGPUI(&buf, in, nil); err != nil {
 			t.Fatal(err)
 		}
 		dec := json.NewDecoder(&buf)
@@ -185,10 +187,11 @@ func TestGPUISettings(t *testing.T) {
 	in <- data
 	close(in)
 	var out bytes.Buffer
-	if err := p.serveGPUI(&out, nil, in, nil); err != nil {
+	if err := p.serveGPUI(&out, in, nil); err != nil {
 		t.Fatal(err)
 	}
-	after, err := p.atlasState()
+	reopened := &panel{t: &tray{dir: p.t.dir, userT: p.t.userT, sysT: p.t.sysT}}
+	after, err := reopened.atlasState()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,18 +200,76 @@ func TestGPUISettings(t *testing.T) {
 	}
 }
 
+func TestGPUIRoutingErrorRecovery(t *testing.T) {
+	p := gpuiTestPanel(t)
+	if _, err := p.atlasState(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(p.t.dir, "routing.yaml")
+	for _, test := range []struct {
+		yaml, route string
+		problem     bool
+	}{
+		{"default: [", "", true},
+		{"default: direct", "direct", false},
+	} {
+		if err := os.WriteFile(path, []byte(test.yaml), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := p.atlasState()
+		if err != nil || s.Default != test.route || (s.Problem != "") != test.problem {
+			t.Fatalf("route=%q problem=%q err=%v", s.Default, s.Problem, err)
+		}
+	}
+}
+
 func TestGPUIStartup(t *testing.T) {
-	for _, response := range []string{"", `{"Action":"power"}`, `{"Action":"ready"}`} {
+	for _, response := range []string{"", `{"Action":"power"}`, `{"Action":"ready"}`, `{"Action":"ready","Acknowledges":true}`, `{"Action":"x11"}`} {
 		cmd := exec.Command("sh", "-c", `read -r initial && test "$initial" = '{}' && echo "$1"`, "panel", response)
-		input, _, err := startGPUI(cmd, []byte("{}"))
+		input, _, acks, err := startGPUI(cmd, []byte("{}"))
 		if err == nil {
 			input.Close()
 			if err := cmd.Wait(); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if (err == nil) != (response == `{"Action":"ready"}`) {
+		if (err == nil) != (response == `{"Action":"ready"}` || response == `{"Action":"ready","Acknowledges":true}`) ||
+			acks != (response == `{"Action":"ready","Acknowledges":true}`) ||
+			(err == errNeedsX11) != (response == `{"Action":"x11"}`) {
 			t.Fatalf("startup with %q: %v", response, err)
 		}
+	}
+}
+
+func TestGPUIFastestDefault(t *testing.T) {
+	p := gpuiTestPanel(t)
+	if _, err := p.atlasState(); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAtlasDefault(p.t.dir, "direct"); err != nil {
+		t.Fatal(err)
+	}
+	p.t.exe = "/bin/false"
+	if _, err := p.atlasAction(atlasRequest{Action: "fastest"}); err == nil {
+		t.Fatal("expected scan failure")
+	}
+	if s, _ := p.atlasState(); s.Default != "direct" {
+		t.Fatal("failed scan changed default")
+	}
+	state, err := config.LoadState(p.t.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Manual = []*share.Server{{Name: "Paris"}}
+	state.SelectAuto(state.Entries()[0], config.ManualGroup)
+	if err := state.Save(); err != nil {
+		t.Fatal(err)
+	}
+	p.t.exe = "/bin/true"
+	if _, err := p.atlasAction(atlasRequest{Action: "fastest"}); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := p.atlasState(); s.Default != "proxy" || s.Servers[0].Recent != 0 {
+		t.Fatal("scan did not activate and remember proxy")
 	}
 }

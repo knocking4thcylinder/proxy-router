@@ -304,7 +304,11 @@ func (p *panel) run() error {
 		if panelRequestWait(sock, "show", p.anchor, time.Second) {
 			return nil
 		}
-		return errors.New("another panel is running but isn't answering")
+		// The previous panel may have exited between connect and ACK.
+		lock, err = lockPanel(sock)
+		if err != nil {
+			return errors.New("another panel is running but isn't answering")
+		}
 	}
 	defer lock.Close()
 
@@ -459,7 +463,9 @@ func (p *panel) serve(ln net.Listener) {
 		if err != nil {
 			return
 		}
+		_ = c.SetDeadline(time.Now().Add(time.Second))
 		req, _ := io.ReadAll(io.LimitReader(c, 256))
+		_, _ = c.Write([]byte("ok"))
 		_ = c.Close()
 		cmd, a, hasAnchor := parsePanelRequest(string(req))
 		if cmd == "" || cmd == "menu-open" || cmd == "menu-close" {
@@ -1088,9 +1094,9 @@ func (p *panel) modeSwitch(m trayModel) fyne.CanvasObject {
 				p.refresh()
 				return
 			}
-			p.t.mu.Lock()
-			p.t.wantTUN = &tun
-			p.t.mu.Unlock()
+			if err := savePanelMode(p.t.dir, tun); err != nil {
+				p.t.actionFailed("Switching mode", err.Error(), err)
+			}
 			p.refresh()
 		})
 	}

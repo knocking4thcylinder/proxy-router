@@ -8,6 +8,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -37,6 +38,8 @@ import (
 //
 //go:embed icons/*.png
 var trayIcons embed.FS
+
+var prepareTrayDesktop func()
 
 func trayCmd() *cobra.Command {
 	var foreground, allow, handoff bool
@@ -129,6 +132,9 @@ menu. --foreground keeps it attached to the terminal instead.`,
 				}
 				fmt.Fprintf(os.Stderr, "tray handoff failed, continuing in place: %v\n", err)
 			}
+			if prepareTrayDesktop != nil {
+				prepareTrayDesktop()
+			}
 			if panelAvailable() && trayOpensPanelOnTap {
 				systray.SetOnTapped(t.togglePanel)
 				// The monitor must be listening before the first click.
@@ -215,7 +221,6 @@ type tray struct {
 	mu        sync.Mutex
 	lastError string // last failed action, visible even when notifications are disabled
 	busy      string // the running action, shown in place of the status
-	wantTUN   *bool  // mode picked while disconnected
 	last      trayModel
 	built     bool
 
@@ -382,7 +387,7 @@ func (t *tray) refresh() {
 
 func (t *tray) model() trayModel {
 	t.mu.Lock()
-	busy, wantTUN, actionErr := t.busy, t.wantTUN, t.lastError
+	busy, actionErr := t.busy, t.lastError
 	t.mu.Unlock()
 
 	m := trayModel{actionErr: actionErr}
@@ -395,6 +400,7 @@ func (t *tray) model() trayModel {
 	m.outdated = (us.Installed && t.outdated(t.userT)) || (ss.Installed && t.outdated(t.sysT))
 
 	e, err := loadFromDir(t.dir)
+	wantTUN := panelMode(t.dir)
 	switch {
 	case wantTUN != nil && !m.connected && !m.foreground:
 		m.tun = *wantTUN
@@ -621,10 +627,9 @@ func (t *tray) modeMenu(m trayModel) {
 				t.run("Switching mode…", true, "start", modeFlag(c.tun))
 				return
 			}
-			tun := c.tun
-			t.mu.Lock()
-			t.wantTUN = &tun
-			t.mu.Unlock()
+			if err := savePanelMode(t.dir, c.tun); err != nil {
+				t.actionFailed("Switching mode", err.Error(), err)
+			}
 			t.poke()
 		})
 	}
@@ -673,7 +678,7 @@ func (t *tray) serverMenu(m trayModel) {
 			parent.SetIcon(flagIcon(c.flag))
 			for _, s := range c.servers {
 				item := choice(parent, menuLabel(s.label), "", s.group == m.selGroup && s.name == m.selName)
-				t.onClick(item, m.busy, func() { t.selectServer(s.group, s.name) })
+				t.onClick(item, m.busy, func() { t.chooseTrayServer(s.group, s.name) })
 			}
 		}
 		servers.AddSeparator()
@@ -699,7 +704,7 @@ func (t *tray) serverMenu(m trayModel) {
 			_, label := splitFlag(name)
 			item := choice(parent, menuLabel(label)+iconLabelPad, "", g.name == m.selGroup && name == m.selName)
 			item.SetIcon(serverIcon(name))
-			t.onClick(item, m.busy, func() { t.selectServer(g.name, name) })
+			t.onClick(item, m.busy, func() { t.chooseTrayServer(g.name, name) })
 		}
 	}
 	if slices.ContainsFunc(m.groups, func(g trayGroup) bool { return g.subscription }) {
@@ -738,6 +743,15 @@ func modeFlag(tun bool) string {
 		return "--tun"
 	}
 	return "--no-tun"
+}
+
+func (t *tray) chooseTrayServer(group, name string) {
+	if t.selectServer(group, name) {
+		if err := setAtlasDefault(t.dir, "proxy"); err != nil {
+			t.actionFailed("Switching the default route…", err.Error(), err)
+		}
+		t.poke()
+	}
 }
 
 func (t *tray) selectServer(group, name string) bool {
@@ -832,7 +846,16 @@ func (t *tray) run(what string, root bool, args ...string) {
 			t.actionFailed(what, msg, err)
 			return
 		}
+		if args[0] == "start" && len(args) > 1 && (args[1] == modeFlag(true) || args[1] == modeFlag(false)) {
+			if err := savePanelMode(t.dir, args[1] == modeFlag(true)); err != nil {
+				t.actionFailed(what, err.Error(), err)
+			}
+		}
 		if args[0] == "use" {
+			if err := setAtlasDefault(t.dir, "proxy"); err != nil {
+				t.actionFailed(what, err.Error(), err)
+				return
+			}
 			// "fastest: #3 group/name (120ms)"
 			notify("proxy-router", firstLine(out.String()))
 		}
@@ -851,13 +874,25 @@ func panelRequest(path, cmd string, a *panelAnchor) bool {
 	if err != nil {
 		return false
 	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(time.Second))
 	if a != nil {
-		_, _ = fmt.Fprintf(c, "%s %d %d", cmd, a.X, a.Y)
+		_, err = fmt.Fprintf(c, "%s %d %d", cmd, a.X, a.Y)
 	} else {
-		_, _ = c.Write([]byte(cmd))
+		_, err = c.Write([]byte(cmd))
 	}
-	_ = c.Close()
-	return true
+	if err != nil {
+		return false
+	}
+	if cmd != "show" && cmd != "toggle" {
+		return true
+	}
+	if c.(*net.UnixConn).CloseWrite() != nil {
+		return false
+	}
+	var ack [2]byte
+	_, err = io.ReadFull(c, ack[:])
+	return err == nil && string(ack[:]) == "ok"
 }
 
 // togglePanel opens the control window below the tray icon, or closes it if
@@ -865,7 +900,15 @@ func panelRequest(path, cmd string, a *panelAnchor) bool {
 func (t *tray) togglePanel() { t.panel("toggle") }
 
 // openPanel shows the control window, starting it if it isn't running.
-func (t *tray) openPanel() { t.panel("show") }
+func (t *tray) openPanel() {
+	// Plasma sends menu actions without a new click position. Restore the
+	// mapped panel before its menu-close timer fires, without waiting for
+	// statusItemAnchor to time out. A new panel still needs an anchor.
+	if runtime.GOOS == "linux" && panelRequest(panelSocket(t.dir), "show", nil) {
+		return
+	}
+	t.panel("show")
+}
 
 func (t *tray) panel(cmd string) {
 	var anchor *panelAnchor

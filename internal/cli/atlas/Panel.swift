@@ -57,6 +57,8 @@ final class PanelModel: ObservableObject {
     @Published var page = Page.home
     @Published var error = ""
     @Published var pending = false
+    @Published var checkingUpdate = false
+    private var refreshError: String?
     @Published var images = [String: NSImage]()
     @Published var domains = [String: [String]]()
     @Published var programs = [String: [Program]]()
@@ -94,22 +96,27 @@ final class PanelModel: ObservableObject {
                 let data = Data(bytes: ptr, count: strlen(ptr))
                 let decoder = JSONDecoder()
                 if let failure = try? decoder.decode(Failure.self, from: data) {
-                    DispatchQueue.main.async { self.failed(failure.Error) }
+                    DispatchQueue.main.async { self.failed(failure.Error, action: action) }
                     return
                 }
                 let result = try decoder.decode(T.self, from: data)
                 DispatchQueue.main.async { then(result) }
             } catch {
-                DispatchQueue.main.async { self.failed(error.localizedDescription) }
+                DispatchQueue.main.async { self.failed(error.localizedDescription, action: action) }
             }
         }
     }
 
     private struct Failure: Decodable { let Error: String }
-    private func failed(_ message: String) {
+    private func failed(_ message: String, action: String) {
         error = message
-        pending = false
-        refreshing = false
+        if action == "state" {
+            refreshing = false
+            refreshError = message
+        } else if !["catalog", "apps", "commands", "resources", "validate"].contains(action) {
+            pending = false
+            checkingUpdate = false
+        }
     }
 
     func start() {
@@ -123,6 +130,8 @@ final class PanelModel: ObservableObject {
         guard !refreshing else { return }
         refreshing = true
         request("state") { (state: Snapshot) in
+            if let previous = self.refreshError, self.error == previous { self.error = "" }
+            self.refreshError = nil
             self.snapshot = state
             self.refreshing = false
         }
@@ -208,6 +217,9 @@ final class PanelModel: ObservableObject {
         let token = generation
         request(action, args) { (_: String?) in
             self.pending = false
+            if action == "save", let group = args["Section"] as? String {
+                self.collapsed.remove(group.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
             if let next, self.generation == token { self.show(next) }
             self.refresh()
         }
@@ -221,7 +233,6 @@ final class PanelModel: ObservableObject {
 
     func saveRule(delete: Bool = false) {
         guard let r = editing else { return }
-        collapsed.remove(section.trimmingCharacters(in: .whitespacesAndNewlines))
         change(delete ? "delete" : "save",
                ["Key": originalKey, "Kind": draftKind, "Value": r.Value,
                 "Alias": alias, "Section": section, "Revision": revision, "Direct": direct,
@@ -247,7 +258,10 @@ final class PanelModel: ObservableObject {
     func checkUpdate() {
         guard !pending else { return }
         pending = true
+        checkingUpdate = true
+        error = ""
         request("check") { (latest: String) in
+            self.checkingUpdate = false
             self.pending = false
             self.update = latest
         }
@@ -264,6 +278,7 @@ private final class Controller: NSObject, NSWindowDelegate {
                             styleMask: [.borderless], backing: .buffered, defer: false)
     var anchor: NSPoint?
     var dismissed = Date.distantPast
+    var stopping = false
     var idle: Timer?
     var timer: Timer?
 
@@ -334,12 +349,13 @@ private final class Controller: NSObject, NSWindowDelegate {
         window.orderOut(nil)
         idle?.invalidate()
         idle = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in
-            if self?.model.snapshot?.Busy != true { self?.stop() }
+            if self?.model.snapshot?.Busy != true && self?.model.pending != true { self?.stop() }
             else { self?.model.refresh(); self?.hide() }
         }
     }
 
     func stop() {
+        stopping = true
         NSApp.stop(nil)
         if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero,
             modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
@@ -367,9 +383,11 @@ public func atlasRun(_ x: Int32, _ y: Int32, _ anchored: Int32) {
 }
 
 @_cdecl("atlas_command")
-public func atlasCommand(_ raw: UnsafePointer<CChar>, _ x: Int32, _ y: Int32, _ anchored: Int32) {
+public func atlasCommand(_ raw: UnsafePointer<CChar>, _ x: Int32, _ y: Int32, _ anchored: Int32) -> Int32 {
     let action = String(cString: raw)
-    DispatchQueue.main.async {
-        controller?.command(action, anchored == 0 ? nil : NSPoint(x: Int(x), y: Int(y)))
+    return DispatchQueue.main.sync {
+        guard let controller, !controller.stopping else { return 0 }
+        controller.command(action, anchored == 0 ? nil : NSPoint(x: Int(x), y: Int(y)))
+        return 1
     }
 }

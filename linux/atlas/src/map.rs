@@ -89,6 +89,7 @@ pub fn map(pin: Option<(i32, i32)>, on: bool) -> impl IntoElement {
         move |bounds, _, window, _| {
             let (ox, oy) = pin.unwrap_or((183, 120));
             let scale = 141. / 265.;
+            let dpi = window.scale_factor();
             let mut dot = |x: f32, y: f32, r: f32, color: Rgba| {
                 let center = bounds.origin + point(px(x - r), px(y - r));
                 window.paint_quad(
@@ -104,7 +105,13 @@ pub fn map(pin: Option<(i32, i32)>, on: bool) -> impl IntoElement {
                 }
                 let mut color = rgb(0x8981c9);
                 color.a = ((x / 141. - 0.06) / 0.54).clamp(0., 1.);
-                dot(x, y, 1.35 * scale, color);
+                let snap = |v: f32| ((v * dpi).floor() + 0.5) / dpi;
+                dot(
+                    snap(x),
+                    snap(y),
+                    (1.35 * scale * dpi).round().max(0.5) / dpi * 0.8,
+                    color,
+                );
             }
             if pin.is_some() {
                 for (r, color) in [(19., 0xb4a5ff30), (11., 0x998aff6b), (7., 0xffffffff)] {
@@ -118,7 +125,7 @@ pub fn map(pin: Option<(i32, i32)>, on: bool) -> impl IntoElement {
     .top_0()
     .w(px(141.))
     .h(px(112.))
-    .opacity(if on { 0.74 } else { 0.18 })
+    .opacity(if on { 0.92 } else { 0.23 })
 }
 
 #[cfg(test)]

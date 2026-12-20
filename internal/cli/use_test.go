@@ -331,7 +331,7 @@ func TestPlanFastestOrdersProbesByCachedSpeed(t *testing.T) {
 	add(replaced, 99, 10*time.Minute, "another server")
 	add(ancient, 99, 25*time.Hour, serverFingerprint(ancient.Server))
 
-	plan := planFastest(entries, cache, now)
+	plan := planFastest(entries, cache, now, false)
 	if len(plan.seed) != 1 || plan.seed[0].Entry.Server != fresh.Server || plan.seed[0].Speed != 5e6 {
 		t.Fatalf("seed = %+v, want only the fresh record for fresh", plan.seed)
 	}
@@ -363,7 +363,7 @@ func TestPlanFastestProbesAReplacedDuplicate(t *testing.T) {
 	cache := pingCache{Records: map[string]pingCacheRecord{
 		pingKey(first.Group, first.Server.Name): rec,
 	}}
-	plan := planFastest([]config.Entry{first, second}, cache, now)
+	plan := planFastest([]config.Entry{first, second}, cache, now, false)
 	if len(plan.seed) != 1 || plan.seed[0].Entry.Server != first.Server {
 		t.Fatalf("seed = %+v, want only the measured first server", plan.seed)
 	}
@@ -567,4 +567,16 @@ func useTestServer(t *testing.T, name string, serve http.HandlerFunc) *share.Ser
 		t.Fatal(err)
 	}
 	return s
+}
+
+func TestFastestRequiresSpeedSample(t *testing.T) {
+	en := config.Entry{Server: &share.Server{Name: "local"}}
+	now := time.Now()
+	cache := pingCache{Records: map[string]pingCacheRecord{pingKey(en.Group, en.Server.Name): {At: now, Server: serverFingerprint(en.Server), Latency: time.Millisecond}}}
+	for _, speed := range []bool{true, false} {
+		plan := planFastest([]config.Entry{en}, cache, now, speed)
+		if (len(plan.probe) == 1) != speed {
+			t.Fatalf("speed %v: %+v", speed, plan)
+		}
+	}
 }

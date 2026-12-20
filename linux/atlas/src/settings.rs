@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    picker::{button, icon},
+    picker::{Control, button, icon},
     view::{MUTED, RELAY, row},
 };
 use serde_json::json;
@@ -18,6 +18,8 @@ pub fn option(label: &'static str, detail: impl Into<SharedString>) -> Stateful<
         "Traffic mode" | "Match" => "globe",
         "Config file" | "Routing rules" | "Service log" | "Domains" => "document",
         "Check for updates" | "Up to date" | "Update service" | "Install update" => "refresh",
+        "Change destination for all" => "route",
+        "Ungroup rules…" => "ungroup",
         _ => "direct",
     };
     button(label)
@@ -33,20 +35,23 @@ pub fn option(label: &'static str, detail: impl Into<SharedString>) -> Stateful<
                 .text_color(rgb(MUTED))
                 .child(detail.into()),
         )
-        .child(div().text_color(rgb(MUTED)).child("›"))
+        .child(icon("next", 14., MUTED))
 }
 pub fn commit(label: &'static str, enabled: bool) -> Stateful<Div> {
     row()
         .id(label)
+        .control()
+        .tab_stop(enabled)
         .child(label)
-        .cursor_pointer()
-        .hover(|d| d.opacity(0.9))
+        .when(enabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
         .h(px(38.))
         .bg(rgb(RELAY))
         .text_color(rgb(0x1c1a26))
         .justify_center()
         .font_weight(FontWeight::BOLD)
-        .when(!enabled, |d| d.opacity(0.35).cursor_default())
+        .when(!enabled, |d| {
+            d.bg(rgb(0x36344e)).text_color(rgb(MUTED)).cursor_default()
+        })
 }
 
 impl Atlas {
@@ -72,7 +77,7 @@ impl Atlas {
                     cx.notify()
                 }))
             },
-            |d| d.opacity(0.4).cursor_default(),
+            |d| d.tab_stop(false).opacity(0.4).cursor_default(),
         )
     }
     fn switch(
@@ -84,6 +89,10 @@ impl Atlas {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         button(title)
+            .role(Role::Switch)
+            .aria_label(title)
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .tab_stop(enabled)
             .child(icon(
                 if action == "auto" { "switch" } else { "power" },
                 18.,
@@ -117,7 +126,7 @@ impl Atlas {
                         this.action(json!({"Action":action,"Enabled":!on}), cx)
                     }))
                 },
-                |d| d.opacity(0.4).cursor_default(),
+                |d| d.tab_stop(false).opacity(0.4).cursor_default(),
             )
     }
     pub fn settings_page(&self, cx: &mut Context<Self>) -> Div {
@@ -153,6 +162,8 @@ impl Atlas {
                 ] {
                     page = page.child(
                         button(title)
+                            .aria_selected(tun == s.tun)
+                            .tab_stop(ready && !s.foreground)
                             .h(px(86.))
                             .when(tun == s.tun, |d| d.bg(rgb(0x302e45)))
                             .child(
@@ -168,9 +179,7 @@ impl Atlas {
                                             .child(hint),
                                     ),
                             )
-                            .when(tun == s.tun, |d| {
-                                d.child(div().text_color(rgb(RELAY)).child("✓"))
-                            })
+                            .when(tun == s.tun, |d| d.child(icon("check", 17., RELAY)))
                             .when(ready && !s.foreground, |d| {
                                 d.on_click(cx.listener(move |this, _, _, cx| {
                                     this.action(json!({"Action":"mode","Enabled":tun}), cx)
@@ -181,7 +190,7 @@ impl Atlas {
                 page
             }
             Page::Install => {
-                let warning = "Installing a release replaces the dev build. It may restore the legacy panel and restart services.";
+                let warning = "Proxy Router will install the update and reopen the tray. Routing may pause while services restart.";
                 self.sheet("Install update", cx)
                     .child(div().p(px(8.)).child(warning))
                     .child(commit("Install update", ready).when(ready, |d| {
@@ -243,7 +252,8 @@ impl Atlas {
                             button(SharedString::from(format!("copy-{name}")))
                                 .child(name.clone())
                                 .child(div().flex_1().truncate().text_right().child(addr.clone()))
-                                .child(if copied { "✓" } else { "⧉" })
+                                .aria_label(format!("Copy {name} {addr}"))
+                                .child(icon(if copied { "check" } else { "copy" }, 16., MUTED))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(addr.clone()));
                                     this.settings.copied = name.clone();

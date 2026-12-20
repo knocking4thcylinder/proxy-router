@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
 	"github.com/knocking4thcylinder/proxy-router/internal/engine"
+	"github.com/knocking4thcylinder/proxy-router/internal/update"
 )
 
 type panel struct {
@@ -58,7 +60,20 @@ func launchAtlas(tray bool) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start WinUI panel: %w", err)
 	}
-	return cmd.Process.Release()
+	// A framework-dependent executable may start and immediately fail
+	// inside the runtime host. Surface that failure to the CLI caller.
+	defer cmd.Process.Release()
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
+	if err == nil {
+		defer windows.CloseHandle(h)
+		if result, err := windows.WaitForSingleObject(h, 1500); err == nil && result == windows.WAIT_OBJECT_0 {
+			var code uint32
+			if windows.GetExitCodeProcess(h, &code) == nil && code != 0 {
+				return fmt.Errorf("Atlas exited at startup (0x%08x). Check that .NET 10 Desktop Runtime and Windows App Runtime 2.7 match this build", code)
+			}
+		}
+	}
+	return nil
 }
 func panelCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "panel", Short: "Open the WinUI 3 routing panel", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return launchAtlas(false) }}
@@ -75,12 +90,13 @@ func panelCmd() *cobra.Command {
 		defer func() { os.Stdout = out }()
 		return p.serve(os.Stdin, out)
 	}})
-	var tun bool
+	var tun, staged bool
 	var parent uint32
 	worker := &cobra.Command{Use: "worker <stop-event>", Hidden: true, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		return runPanelWorker(cmd.Context(), args[0], parent, tun)
+		return runPanelWorker(cmd.Context(), args[0], parent, tun, staged)
 	}}
 	worker.Flags().Uint32Var(&parent, "parent", 0, "Atlas process ID")
+	worker.Flags().BoolVar(&staged, "staged", false, "Wait for the tray to release the previous worker")
 	worker.Flags().BoolVar(&tun, "tun", false, "Use the Windows tunnel")
 	cmd.AddCommand(worker)
 	return cmd
@@ -88,7 +104,25 @@ func panelCmd() *cobra.Command {
 
 // Only the process created by Atlas listens to this per-session event.
 // A separate CLI run never receives panel stop or restart commands.
-func runPanelWorker(ctx context.Context, name string, parent uint32, tun bool) error {
+func runPanelWorker(ctx context.Context, name string, parent uint32, tun, staged bool) (runErr error) {
+	dir, err := configDir()
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	log, err := os.OpenFile(logPath(dir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	defer func() {
+		if runErr != nil {
+			fmt.Fprintln(log, runErr)
+		}
+	}()
+	os.Stdout, os.Stderr = log, log
 	if !strings.HasPrefix(name, `Local\ProxyRouter.Stop.`) {
 		return errors.New("invalid panel session")
 	}
@@ -106,19 +140,39 @@ func runPanelWorker(ctx context.Context, name string, parent uint32, tun bool) e
 		return err
 	}
 	defer windows.CloseHandle(owner)
-	dir, err := configDir()
-	if err != nil {
-		return err
-	}
 	if _, err = loadFromDir(dir); err != nil {
 		return err
 	}
-	log, err := os.OpenFile(logPath(dir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
+	// UAC and config validation must succeed before the current worker stops.
+	if staged {
+		open := func(suffix string, rights uint32) (windows.Handle, error) {
+			key, err := windows.UTF16PtrFromString(name + suffix)
+			if err != nil {
+				return 0, err
+			}
+			return windows.OpenEvent(rights, false, key)
+		}
+		ready, err := open(".Ready", windows.EVENT_MODIFY_STATE)
+		if err != nil {
+			return err
+		}
+		defer windows.CloseHandle(ready)
+		start, err := open(".Start", windows.SYNCHRONIZE)
+		if err != nil {
+			return err
+		}
+		defer windows.CloseHandle(start)
+		if err = windows.SetEvent(ready); err != nil {
+			return err
+		}
+		outcome, err := windows.WaitForMultipleObjects([]windows.Handle{handle, owner, start}, false, 60000)
+		if err != nil {
+			return err
+		}
+		if outcome != windows.WAIT_OBJECT_0+2 {
+			return errors.New("routing switch cancelled before startup")
+		}
 	}
-	defer log.Close()
-	os.Stdout, os.Stderr = log, log
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	defer func() { cancel(); <-done }()
@@ -133,7 +187,6 @@ func runPanelWorker(ctx context.Context, name string, parent uint32, tun bool) e
 		}
 	}()
 	if err := run(ctx, runOptions{tun: tun, noTUN: !tun}); err != nil {
-		fmt.Fprintln(log, err)
 		return err
 	}
 	return nil
@@ -151,7 +204,7 @@ func (p *panel) serve(in io.Reader, out io.Writer) error {
 }
 
 func (p *panel) snapshot() (atlasState, error) {
-	a := atlasState{Icon: "off", Default: "proxy", Status: "Disconnected", Rules: []atlasRule{}, Servers: []atlasServer{}, Addresses: map[string]string{}}
+	a := atlasState{Icon: "off", Status: "Disconnected", Rules: []atlasRule{}, Servers: []atlasServer{}, Addresses: map[string]string{}}
 	e, err := loadFromDir(p.dir)
 	if err != nil {
 		a.Problem = err.Error()
@@ -162,6 +215,12 @@ func (p *panel) snapshot() (atlasState, error) {
 		a.Auto = e.state.Selected.Auto
 	}
 	a.Tun = e.cfg.TUN.Enabled
+	if mode := panelMode(p.dir); mode != nil {
+		a.Tun = *mode
+	}
+	if e.cfg.AutoUpdate.Enabled && update.IsRelease(version()) {
+		a.UpdateSeconds = int64(e.cfg.AutoUpdate.Interval.D() / time.Second)
+	}
 	if rules, err := config.LoadRules(e.cfg.RulesPath()); err != nil {
 		a.Problem = err.Error()
 	} else {
@@ -199,9 +258,15 @@ func (p *panel) snapshot() (atlasState, error) {
 			a.Note = fmt.Sprintf("%d blocked", st.BlockedApps)
 		default:
 			a.Note = fmt.Sprintf("%d rules live", len(routes))
+			if len(routes) == 1 {
+				a.Note = "1 rule live"
+			}
 		}
 	}
 	state, err := populateAtlas(a, p.dir, p.prefs, routes)
+	if state.Revision == "" {
+		state.Note = "Can’t read routing rules"
+	}
 	return state, err
 }
 
@@ -231,6 +296,8 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 			return nil, err
 		}
 		return e.cfg.RulesPath(), nil
+	case "channel":
+		return panelUpdateChannel(p.dir)
 	case "ping":
 		e, err := loadFromDir(p.dir)
 		if err != nil {
@@ -238,8 +305,14 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 		}
 		opts, _ := e.pingOptions(16)
 		opts.DownloadURL = ""
+		if len(e.state.Entries()) == 0 {
+			return nil, errors.New("No servers to test")
+		}
 		results := engine.Ping(context.Background(), e.state.Entries(), opts)
 		saveScanCache(p.dir, results, false, time.Now())
+		if _, ok := pickFastest(results); !ok {
+			return nil, errors.New("No server responded")
+		}
 		return nil, nil
 	case "fastest", "update":
 		exe, err := os.Executable()
@@ -250,15 +323,27 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 		if q.Action == "fastest" {
 			args = append(args, "use", "--fastest")
 		} else {
+			channel, err := panelUpdateChannel(p.dir)
+			if err != nil {
+				return nil, err
+			}
 			args = append(args, "update")
+			if channel != "" {
+				args = append(args, "--channel", channel)
+			}
 		}
 		cmd := exec.Command(exe, args...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
+			if msg := strings.TrimSpace(stderr.String()); msg != "" {
+				return nil, fmt.Errorf("%s failed: %s", q.Action, msg)
+			}
 			return nil, fmt.Errorf("%s failed: %w", q.Action, err)
 		}
 		if q.Action == "fastest" {
-			return nil, setAtlasDefault(p.dir, "proxy")
+			return nil, p.fastestSelected(p.dir)
 		}
 		return nil, nil
 	}

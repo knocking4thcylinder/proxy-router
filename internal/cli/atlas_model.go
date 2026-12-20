@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -56,6 +54,7 @@ func atlasItem(e appRouteEdit, entries []config.Entry) atlasRule {
 }
 
 type atlasState struct {
+	UpdateSeconds                                           int64 `json:",omitempty"`
 	Status, Icon, Note, Problem, Revision                   string
 	Default                                                 string
 	Connected, Foreground, Tun, Busy, Auto, Login, Outdated bool
@@ -109,30 +108,21 @@ type atlasRequest struct {
 	Enabled, Direct                    bool
 }
 
-func setAtlasDefault(dir, value string) error {
-	cfg, err := config.Load(dir)
+// Only change the route after the scan has saved a working selection.
+func (p *panel) fastestSelected(dir string) error {
+	state, err := config.LoadState(dir)
 	if err != nil {
 		return err
 	}
-	rules, err := config.LoadRules(cfg.RulesPath())
-	if err != nil {
+	cur, ok := state.Current()
+	if !ok {
+		return errors.New("No server selected by scan")
+	}
+	if err = setAtlasDefault(dir, "proxy"); err != nil {
 		return err
 	}
-	rules.Default = value
-	data, err := os.ReadFile(cfg.RulesPath())
-	if err != nil {
-		return err
-	}
-	linePattern := regexp.MustCompile(`(?m)^(\s*default\s*:\s*)([^\r\n#]*)(.*)$`)
-	updated := linePattern.ReplaceAllString(string(data), `${1}`+value+`${3}`)
-	if updated == string(data) && !linePattern.Match(data) {
-		updated = string(data)
-		if len(updated) > 0 && !strings.HasSuffix(updated, "\n") {
-			updated += "\n"
-		}
-		updated += "default: " + value + "\n"
-	}
-	return config.WriteFileAtomic(cfg.RulesPath(), []byte(updated), 0600)
+	p.prefs.remember(serverID{cur.Group, cur.Server.Name})
+	return p.prefs.store(dir)
 }
 
 func (q atlasRequest) draft() (appRouteEdit, error) {
@@ -155,6 +145,8 @@ func (q atlasRequest) draft() (appRouteEdit, error) {
 
 func (q atlasRequest) applyAtlas(dir string, prefs *pickerPrefs, selectServer func(string, string) bool) (any, error) {
 	switch q.Action {
+	case "mode":
+		return nil, savePanelMode(dir, q.Enabled)
 	case "catalog":
 		catalog := loadCatalog(domainCachePath())
 		domains := map[string][]string{}
@@ -204,7 +196,11 @@ func (q atlasRequest) applyAtlas(dir string, prefs *pickerPrefs, selectServer fu
 		}
 		return nil, setAtlasDefault(dir, value)
 	case "check":
-		latest := panelLatest(update.NewClient(), buildChannel())
+		channel, err := panelChannel(dir)
+		if err != nil {
+			return nil, err
+		}
+		latest := panelLatest(update.NewClient(), channel)
 		if latest == "" {
 			return nil, errors.New("Could not check for updates")
 		}

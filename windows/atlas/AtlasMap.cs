@@ -74,6 +74,7 @@ internal static class AtlasMap
             Width = 141, Height = 112, HorizontalAlignment = HorizontalAlignment.Right,
             IsHitTestVisible = false, Opacity = connected ? 0.92 : 0.23
         };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(layer, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         var dots = new GeometryGroup();
         const double scale = 141.0 / 265;
         for (int y = 1; y < 270; y += 5)

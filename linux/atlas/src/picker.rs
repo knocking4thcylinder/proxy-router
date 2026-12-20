@@ -4,6 +4,14 @@ use serde_json::json;
 
 pub fn icon(name: &str, width: f32, color: u32) -> Svg {
     let path = match name {
+        "next" => "M9 4l8 8-8 8",
+        "copy" => "M9 8h12v14H9ZM5 16H3V2h12v2",
+        "check" => "M4 12l5 5L20 6",
+        "clear" => "M6 6l12 12M18 6 6 18",
+        "more" => "M4 12h1m6.5 0h1m6.5 0h1",
+        "ungroup" => "M9 3H3v6M3 3l7 7M15 21h6v-6m0 6-7-7",
+        "route" => "M3 17h3c5 0 6-10 11-10h4l-4-4m4 4-4 4M3 7h3m12 10h3l-3-3m3 3-3 3",
+        "star" | "saved" => "M12 2l3 6.4 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z",
         "gear" => {
             "M10 2h4l.6 2.4 2 .9 2.2-1.2 2.9 3-1.3 2.1.9 2.1 2.2.7v3l-2.6.6-1 2 1.1 2-2.8 2.9-2.3-1.2-2 .8-.5 2.4h-4L9 21l-2-.9-2.1 1.1-2.8-2.9 1.2-2.2-.8-2L.5 13v-3L3 9.5l.8-2-1-2 2.7-2.6L8 4l1.5-.5Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"
         }
@@ -27,7 +35,8 @@ pub fn icon(name: &str, width: f32, color: u32) -> Svg {
         "bolt" => "M14 2 4 14h7l-1 8 10-13h-7Z",
         _ => unreachable!(),
     };
-    svg().size(px(width)).text_color(rgb(color)).data(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 26 26"><path d="{path}" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#).as_bytes())
+    let fill = if name == "saved" { "black" } else { "none" };
+    svg().size(px(width)).text_color(rgb(color)).data(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 26 26"><path d="{path}" fill="{fill}" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#).as_bytes())
 }
 
 #[derive(Default)]
@@ -57,9 +66,21 @@ impl Picker {
     }
 }
 
+pub(super) trait Control: Sized {
+    fn control(self) -> Self;
+}
+impl Control for Stateful<Div> {
+    fn control(self) -> Self {
+        self.role(Role::Button)
+            .tab_index(0)
+            .focus_visible(|s| s.border_1().border_color(rgb(RELAY)))
+    }
+}
+
 pub(super) fn button(id: impl Into<ElementId>) -> Stateful<Div> {
     row()
         .id(id)
+        .control()
         .h(px(43.))
         .cursor_pointer()
         .hover(|d| d.bg(rgba(0xffffff10)))
@@ -76,7 +97,7 @@ impl Atlas {
             Page::ConfirmGroup => Page::GroupRoute,
             Page::Mode | Page::Files | Page::Install => Page::Settings,
             Page::Home => {
-                cx.quit();
+                self.dismiss_when_idle(cx);
                 return;
             }
             _ => Page::Home,
@@ -108,6 +129,20 @@ impl Atlas {
             self.back(cx);
             return;
         }
+        let typing = self.fields.iter().any(|f| f.is_focused(window));
+        if k.key == "tab" || !typing && matches!(k.key.as_str(), "up" | "down" | "left" | "right") {
+            if k.modifiers.shift || matches!(k.key.as_str(), "up" | "left") {
+                window.focus_prev(cx)
+            } else {
+                window.focus_next(cx)
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if !typing {
+            return;
+        }
         let selecting = matches!(
             self.page,
             Page::Servers | Page::Destination | Page::GroupRoute
@@ -122,11 +157,6 @@ impl Atlas {
             }
             return;
         }
-        if k.key == "tab" && self.page == Page::Editor {
-            self.draft.section_focus = !self.draft.section_focus;
-            cx.notify();
-            return;
-        }
         self.input_key(k, window, cx);
     }
     pub(super) fn sheet(&self, title: &'static str, cx: &mut Context<Self>) -> Div {
@@ -137,14 +167,39 @@ impl Atlas {
             .p(px(12.))
             .gap(px(5.))
             .child(
-                button("back")
-                    .h(px(32.))
-                    .gap(px(14.))
-                    .child(icon("back", 18., 0xf4f4fa))
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::BOLD)
-                    .child(title)
-                    .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .child(
+                        button("back")
+                            .aria_label(format!("Back from {title}"))
+                            .flex_1()
+                            .h(px(32.))
+                            .gap(px(14.))
+                            .child(icon("back", 18., 0xf4f4fa))
+                            .text_size(px(18.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(title)
+                            .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                    )
+                    .when(
+                        self.page == Page::Editor
+                            && self.catalog.domains.contains_key(&self.draft.matched.key),
+                        |d| {
+                            d.child(
+                                button("domains")
+                                    .h(px(32.))
+                                    .text_size(px(12.))
+                                    .text_color(rgb(RELAY))
+                                    .child("Domains")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.page = Page::Domains;
+                                        cx.notify()
+                                    })),
+                            )
+                        },
+                    ),
             )
     }
     pub fn server_picker(&self, cx: &mut Context<Self>) -> Div {
@@ -174,6 +229,7 @@ impl Atlas {
         page = page
             .child(
                 button("direct")
+                    .aria_selected(current.is_none() && (global || self.draft.direct))
                     .when(current.is_none() && (global || self.draft.direct), |d| {
                         d.bg(rgb(0x302e45))
                     })
@@ -198,24 +254,36 @@ impl Atlas {
         for (i, label) in ["All", "Saved", "Recent"].into_iter().enumerate() {
             tabs = tabs.child(
                 button(label)
+                    .role(Role::Tab)
+                    .aria_selected(self.picker.scope == i)
                     .h(px(30.))
                     .flex_1()
                     .justify_center()
                     .text_size(px(12.))
                     .when(self.picker.scope == i, |d| d.bg(rgb(0x353351)))
                     .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.picker.scope = i;
+                        this.focus_page(window, cx);
                         cx.notify()
                     })),
             );
         }
         tabs = tabs.child(
             button("ping")
+                .aria_label("Measure latency")
+                .tooltip(view::hint("Measure latency"))
                 .size(px(32.))
                 .child(icon("ping", 16., 0xf4f4fa))
-                .when(self.state.busy || self.pending, |d| d.opacity(0.4))
-                .on_click(cx.listener(|this, _, _, cx| this.action(json!({"Action":"ping"}), cx))),
+                .when_else(
+                    self.state.busy || self.pending || self.state.servers.is_empty(),
+                    |d| d.opacity(0.4).tab_stop(false),
+                    |d| {
+                        d.on_click(
+                            cx.listener(|this, _, _, cx| this.action(json!({"Action":"ping"}), cx)),
+                        )
+                    },
+                ),
         );
         let mut list = div()
             .id(SharedString::from(format!(
@@ -230,7 +298,7 @@ impl Atlas {
                     .child(icon("bolt", 16., 0xf4f4fa))
                     .child("Fastest available")
                     .when_else(
-                        self.state.servers.is_empty(),
+                        self.state.servers.is_empty() || self.state.busy || self.pending,
                         |d| d.opacity(0.55),
                         |d| {
                             d.on_click(cx.listener(|this, _, _, cx| {
@@ -260,6 +328,16 @@ impl Atlas {
                         .items_center()
                         .child(
                             button(("server", i))
+                                .aria_label(format!(
+                                    "{} {} {} {}",
+                                    server.label, server.country, server.id.group, server.latency
+                                ))
+                                .aria_selected(selected)
+                                .tooltip(view::hint(format!(
+                                    "{} · {}",
+                                    server.label, server.id.group
+                                )))
+                                .child(badges::country(&server.flag))
                                 .min_w_0()
                                 .flex_1()
                                 .when(selected, |d| d.bg(rgb(0x302e45)))
@@ -267,12 +345,18 @@ impl Atlas {
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .child(div().truncate().child(server.display()))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .child(
+                                            div().min_w_0().truncate().child(server.label.clone()),
+                                        )
                                         .child(
                                             div()
-                                                .truncate()
+                                                .min_w_0()
                                                 .text_size(px(11.))
                                                 .text_color(rgb(MUTED))
+                                                .truncate()
                                                 .child(server.id.group.clone()),
                                         ),
                                 )
@@ -282,21 +366,38 @@ impl Atlas {
                                         .text_color(rgb(MUTED))
                                         .child(server.latency.clone()),
                                 )
-                                .when(selected, |d| {
-                                    d.child(div().text_color(rgb(RELAY)).child("✓"))
-                                })
+                                .when(selected, |d| d.child(icon("check", 15., RELAY)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.choose(Some(id.clone()), cx)
                                 })),
                         )
                         .child(
                             button(("star", i))
+                                .aria_label(format!(
+                                    "{} {}",
+                                    if server.saved { "Unsave" } else { "Save" },
+                                    server.label
+                                ))
+                                .tooltip(view::hint(if server.saved {
+                                    "Remove from Saved"
+                                } else {
+                                    "Save server"
+                                }))
+                                .aria_toggled(if server.saved {
+                                    Toggled::True
+                                } else {
+                                    Toggled::False
+                                })
                                 .w(px(28.))
                                 .px_0()
                                 .justify_center()
                                 .text_size(px(18.))
                                 .text_color(rgb(if server.saved { RELAY } else { MUTED }))
-                                .child(if server.saved { "★" } else { "☆" })
+                                .child(icon(
+                                    if server.saved { "saved" } else { "star" },
+                                    17.,
+                                    if server.saved { RELAY } else { MUTED },
+                                ))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.action(favorite.clone(), cx)
                                 })),

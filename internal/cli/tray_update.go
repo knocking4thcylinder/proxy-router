@@ -49,7 +49,15 @@ func (t *tray) manualUpdate(syncServices bool) {
 			return
 		}
 		defer lock.Close()
+		channel, err := panelUpdateChannel(t.dir)
+		if err != nil {
+			t.actionFailed("Update", err.Error(), err)
+			return
+		}
 		args := []string{"--dir", t.dir, "update", "--password-dialog"}
+		if channel != "" {
+			args = append(args, "--channel", channel)
+		}
 		if syncServices {
 			args = append(args, "--sync-services")
 		}
