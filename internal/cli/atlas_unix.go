@@ -51,7 +51,7 @@ func (p *panel) atlasState() (atlasState, error) {
 	} else {
 		a.Revision = routes.Revision()
 	}
-	a.Note, _ = appStatus(m.tun, st, routes)
+	a.Note = appStatus(m.tun, st, routes)
 	if live && st.Mode == "tun" && st.State == "running" && st.AppRevision == a.Revision && a.Revision != "" && st.BlockedApps == 0 {
 		a.Note = fmt.Sprintf("%d rules live", len(routes))
 		if len(routes) == 1 {
@@ -73,7 +73,9 @@ func (p *panel) atlasState() (atlasState, error) {
 func (p *panel) atlasAction(q atlasRequest) (any, error) {
 	t := p.t
 	switch q.Action {
-	case "select", "default", "auto":
+	case "quitTray":
+		return nil, requestTrayQuit(t.dir)
+	case "select", "default", "auto", "experimental":
 		if t.model().busy {
 			return nil, errors.New("An action is already running")
 		}

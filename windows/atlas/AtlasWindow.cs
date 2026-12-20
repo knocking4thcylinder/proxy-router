@@ -3,6 +3,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
@@ -65,6 +66,13 @@ internal sealed partial class AtlasWindow : Window
             };
         }
         Closed += (_, _) => { closed = true; timer.Stop(); tray?.Dispose(); };
+        var quit = new KeyboardAccelerator { Key = VirtualKey.Q, Modifiers = VirtualKeyModifiers.Control };
+        quit.Invoked += (_, e) =>
+        {
+            e.Handled = true;
+            QuitTray();
+        };
+        root.KeyboardAccelerators.Add(quit);
         root.KeyDown += (_, e) =>
         {
             if (e.Key != VirtualKey.Escape) return;
@@ -81,6 +89,12 @@ internal sealed partial class AtlasWindow : Window
         timer.Start();
         Home();
         Poll();
+    }
+
+    private void QuitTray()
+    {
+        if (pending) { Message("Finish the current action first."); return; }
+        Close();
     }
 
     private void Hide()

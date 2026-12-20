@@ -38,6 +38,28 @@ func TestGPUIBridge(t *testing.T) {
 	}
 }
 
+func TestGPUIQuitTray(t *testing.T) {
+	p := gpuiTestPanel(t)
+	quit := testTrayQuit(t, p.t.dir)
+	requests := make(chan []byte, 1)
+	requests <- []byte(`{"Action":"quitTray"}`)
+	close(requests)
+	var out bytes.Buffer
+	if err := p.serveGPUI(&out, requests, nil); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var state atlasState
+	var reply struct{ Action, Command, Error string }
+	if err := dec.Decode(&state); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&reply); err != nil || reply.Action != "quitTray" || reply.Command != "done" || reply.Error != "" {
+		t.Fatalf("quit reply: %+v, %v", reply, err)
+	}
+	expectTrayQuit(t, quit)
+}
+
 func TestGPUIRejectsUnsupportedActions(t *testing.T) {
 	p := gpuiTestPanel(t)
 	requests := make(chan []byte, 1)

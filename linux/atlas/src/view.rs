@@ -93,11 +93,12 @@ impl Atlas {
                 }
                 174 + h.min(260)
             }
-            Page::Settings => (334
+            Page::Settings => (361
+                + if s.experimental { 54 } else { 0 }
                 + if s.addresses.is_empty() { 0 } else { 32 }
                 + 43 * s.addresses.len()
                 + if s.outdated && !s.foreground { 43 } else { 0 })
-            .min(520),
+            .min(560),
             Page::Mode | Page::Files => 260,
             Page::Install => 216,
             Page::GroupRoute => 426,

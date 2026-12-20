@@ -35,7 +35,7 @@ func TestDesktopIconsFromLaunchers(t *testing.T) {
 		t.Fatalf("unexpected picker entries: %+v", apps.list)
 	}
 	for _, proc := range []string{"launch-binary", "/opt/Test App/launch-binary", "another"} {
-		if got := apps.icon(proc); got == nil || !bytes.Equal(got.Content(), img) {
+		if got := apps.icon(proc); !bytes.Equal(got, img) {
 			t.Errorf("missing desktop icon for %s", proc)
 		}
 	}

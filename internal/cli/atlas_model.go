@@ -57,7 +57,7 @@ type atlasState struct {
 	UpdateSeconds                                           int64 `json:",omitempty"`
 	Status, Icon, Note, Problem, Revision                   string
 	Default                                                 string
-	Connected, Foreground, Tun, Busy, Auto, Login, Outdated bool
+	Connected, Foreground, Tun, Busy, Auto, Experimental, Login, Outdated bool
 	Current                                                 serverID
 	Rules                                                   []atlasRule
 	Servers                                                 []atlasServer
@@ -76,6 +76,11 @@ func populateAtlas(a atlasState, dir string, prefs pickerPrefs, routes config.Ap
 		a.Revision = ""
 	} else if a.Revision != "" {
 		a.Revision = labels.revision(routes)
+	}
+	if exp := panelExperimental(dir); exp != nil {
+		a.Experimental = *exp
+	} else {
+		a.Experimental = a.Auto
 	}
 	entries := state.Entries()
 	for _, key := range slices.Sorted(maps.Keys(routes)) {
@@ -162,6 +167,21 @@ func (q atlasRequest) applyAtlas(dir string, prefs *pickerPrefs, selectServer fu
 			return nil, err
 		}
 		return atlasItem(edit, nil), nil
+	case "experimental":
+		if err := savePanelExperimental(dir, q.Enabled); err != nil {
+			return nil, err
+		}
+		if !q.Enabled {
+			e, err := loadFromDir(dir)
+			if err != nil {
+				return nil, err
+			}
+			if e.state.Selected != nil && e.state.Selected.Auto {
+				e.state.Selected.Auto = false
+				return nil, e.state.Save()
+			}
+		}
+		return nil, nil
 	case "auto":
 		e, err := loadFromDir(dir)
 		if err != nil {
@@ -169,6 +189,11 @@ func (q atlasRequest) applyAtlas(dir string, prefs *pickerPrefs, selectServer fu
 		}
 		if e.state.Selected == nil {
 			return nil, errors.New("Choose a server first")
+		}
+		if q.Enabled {
+			if exp := panelExperimental(dir); (exp != nil && !*exp) || (exp == nil && !e.state.Selected.Auto) {
+				return nil, errors.New("Enable experimental features first")
+			}
 		}
 		e.state.Selected.Auto = q.Enabled
 		return nil, e.state.Save()

@@ -7,6 +7,12 @@ impl Atlas {
         match request["Action"].as_str().unwrap_or_default() {
             "power" => s.icon = if s.icon == "on" { "off" } else { "on" }.into(),
             "mode" => s.tun = request["Enabled"] == true,
+            "experimental" => {
+                s.experimental = request["Enabled"] == true;
+                if !s.experimental {
+                    s.auto = false;
+                }
+            }
             "auto" => s.auto = request["Enabled"] == true,
             "login" => s.login = request["Enabled"] == true,
             "check" => return Ok(json!("")),

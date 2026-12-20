@@ -4,6 +4,7 @@ mod input;
 mod map;
 mod model;
 mod picker;
+mod quit_shortcut;
 mod rules;
 mod settings;
 mod view;
@@ -45,6 +46,7 @@ struct Atlas {
     catalog: rules::Catalog,
     icons: badges::DesktopIcons,
     settings: settings::Settings,
+    quit_shortcut: quit_shortcut::QuitShortcut,
     pending_page: Page,
     collapsed: HashSet<String>,
     preview: Option<Target>,
@@ -77,6 +79,7 @@ impl Atlas {
                             | "fastest"
                             | "restart"
                             | "update"
+                            | "experimental"
                             | "auto"
                     )
                 )
@@ -105,6 +108,7 @@ impl Atlas {
                     self.error = err.to_string()
                 }
             }
+            "quitTray" => cx.quit(),
             "check" => self.settings.update = result.as_str().map(str::to_owned),
             _ if self.page != self.pending_page => return,
             "validate" => match serde_json::from_value(result) {
@@ -506,6 +510,17 @@ fn main() {
                     })
                     .detach();
                 }
+                // Query the compositor once per panel, off the UI thread.
+                let shortcut = cx.background_spawn(async { quit_shortcut::detect() });
+                cx.spawn(async move |this, cx| {
+                    if let Some(shortcut) = shortcut.await {
+                        let _ = this.update(cx, |this, cx| {
+                            this.quit_shortcut = shortcut;
+                            cx.notify();
+                        });
+                    }
+                })
+                .detach();
                 Atlas {
                     state,
                     page: Page::Home,
@@ -515,6 +530,7 @@ fn main() {
                     catalog: Default::default(),
                     icons: Default::default(),
                     settings: Default::default(),
+                    quit_shortcut: Default::default(),
                     focus,
                     field_focused: false,
                     fields: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),

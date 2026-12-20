@@ -42,7 +42,7 @@ var trayIcons embed.FS
 var prepareTrayDesktop func()
 
 func trayCmd() *cobra.Command {
-	var foreground, allow, handoff bool
+	var foreground, allow, handoff, quit bool
 	cmd := &cobra.Command{
 		Use:   "tray",
 		Short: "Show a tray icon (menu bar icon on macOS) to control proxy-router",
@@ -55,8 +55,9 @@ asks for your password in a system dialog. With a TUN service that has a
 sudoers rule, connecting and disconnecting can use sudo without a password.
 "Start tray at login" in its menu makes the icon come back after a reboot.
 
-The tray runs in the background and returns right away; quit it from its
-menu. --foreground keeps it attached to the terminal instead.`,
+The tray runs in the background and returns right away. Quit it from
+Settings, its menu or with --quit. Use --foreground to stay attached
+to the terminal.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if allow {
@@ -68,6 +69,9 @@ menu. --foreground keeps it attached to the terminal instead.`,
 			dir, err := configDir()
 			if err != nil {
 				return err
+			}
+			if quit {
+				return requestTrayQuit(dir)
 			}
 			if foreground && !trayAttachedToTerminal() {
 				// The login item runs with --foreground, without a
@@ -140,6 +144,14 @@ menu. --foreground keeps it attached to the terminal instead.`,
 				// The monitor must be listening before the first click.
 				watchTrayClicks(dir)
 			}
+			closeQuit, err := listenTrayQuit(dir, systray.Quit)
+			if err != nil {
+				// The native menu still works if the config path is too
+				// long for a Unix socket or the socket name is occupied.
+				fmt.Fprintf(os.Stderr, "tray quit socket unavailable: %v\n", err)
+			} else {
+				defer closeQuit()
+			}
 			go t.watchExecutable(original)
 			systray.Run(func() {
 				t.ready()
@@ -154,6 +166,8 @@ menu. --foreground keeps it attached to the terminal instead.`,
 		},
 	}
 	cmd.Flags().BoolVar(&foreground, "foreground", false, "stay attached to the terminal")
+	cmd.Flags().BoolVar(&quit, "quit", false, "quit the tray and panel, leaving the background service running")
+	cmd.MarkFlagsMutuallyExclusive("quit", "foreground")
 	if runtime.GOOS == "darwin" {
 		cmd.Flags().BoolVar(&handoff, "tray-handoff", false, "inherit the tray lock and report readiness")
 		_ = cmd.Flags().MarkHidden("tray-handoff")

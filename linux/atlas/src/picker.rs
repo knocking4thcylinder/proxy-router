@@ -5,6 +5,7 @@ use serde_json::json;
 pub fn icon(name: &str, width: f32, color: u32) -> Svg {
     let path = match name {
         "next" => "M9 4l8 8-8 8",
+        "quit" => "M10 4H4v16h6M10 12h11m-5-5 5 5-5 5",
         "copy" => "M9 8h12v14H9ZM5 16H3V2h12v2",
         "check" => "M4 12l5 5L20 6",
         "clear" => "M6 6l12 12M18 6 6 18",
@@ -24,6 +25,7 @@ pub fn icon(name: &str, width: f32, color: u32) -> Svg {
         "folder" => "M2 5h8l2 3h10v12H2Z",
         "document" => "M5 2h10l4 4v16H5ZM9 11h6M9 15h6",
         "switch" => "M3 8h17l-4-4M21 16H4l4 4",
+        "flask" => "M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3",
         "power" => "M12 2v10M6 5a9 9 0 1 0 12 0",
         "refresh" => "M21 10a9 9 0 1 0 0 5M21 4v6h-6",
         "plus" => "M12 4v16M4 12h16",
@@ -125,6 +127,11 @@ impl Atlas {
     }
     pub fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
+        if self.quit_shortcut.matches(k) {
+            cx.stop_propagation();
+            self.quit_tray(cx);
+            return;
+        }
         if k.key == "escape" {
             self.back(cx);
             return;

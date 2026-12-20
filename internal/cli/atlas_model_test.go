@@ -176,3 +176,43 @@ func TestAtlasUpdateChannel(t *testing.T) {
 		}
 	}
 }
+
+func TestAtlasExperimentalSetting(t *testing.T) {
+	dir := t.TempDir()
+	state, err := config.LoadState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Manual = []*share.Server{{Name: "Paris"}}
+	state.SelectAuto(state.Entries()[0], config.ManualGroup)
+	if err := state.Save(); err != nil {
+		t.Fatal(err)
+	}
+	// Existing auto-switch selection keeps experimental visible until toggled.
+	got, err := populateAtlas(atlasState{Auto: true}, dir, pickerPrefs{}, nil)
+	if err != nil || !got.Experimental {
+		t.Fatalf("expected existing auto selection to show experimental: %+v %v", got, err)
+	}
+	// Turning experimental off persists the choice and turns auto-switch off.
+	if _, err := (atlasRequest{Action: "experimental", Enabled: false}).applyAtlas(dir, &pickerPrefs{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err = config.LoadState(dir)
+	if err != nil || state.Selected.Auto {
+		t.Fatalf("expected auto-switch disabled: %+v %v", state.Selected, err)
+	}
+	if _, err := (atlasRequest{Action: "auto", Enabled: true}).applyAtlas(dir, &pickerPrefs{}, nil); err == nil {
+		t.Fatal("expected enabling auto-switch while experimental is off to fail")
+	}
+	// Turning experimental back on allows auto-switch again.
+	if _, err := (atlasRequest{Action: "experimental", Enabled: true}).applyAtlas(dir, &pickerPrefs{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (atlasRequest{Action: "auto", Enabled: true}).applyAtlas(dir, &pickerPrefs{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	state, err = config.LoadState(dir)
+	if err != nil || !state.Selected.Auto {
+		t.Fatalf("expected auto-switch enabled: %+v %v", state.Selected, err)
+	}
+}

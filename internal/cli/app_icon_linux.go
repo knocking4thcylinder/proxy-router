@@ -11,15 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"fyne.io/fyne/v2"
 )
 
 // Index the launchers once per short-lived panel process. The first
 // lookup runs off the UI thread, even with multiple executable rows.
 var installedApps = sync.OnceValue(indexDesktopApps)
 
-func desktopIcon(process string) fyne.Resource {
+func desktopIcon(process string) []byte {
 	return installedApps().icon(process)
 }
 
@@ -89,7 +87,7 @@ func indexDesktopApps() desktopApps {
 	return apps
 }
 
-func (apps desktopApps) icon(process string) fyne.Resource {
+func (apps desktopApps) icon(process string) []byte {
 	exe := filepath.Base(process)
 	key := strings.ToLower(exe)
 	name := apps.paths[process]
@@ -192,7 +190,7 @@ func launcher(path string) (command, icon, name string, hidden bool) {
 	return
 }
 
-func readAppIcon(path string) fyne.Resource {
+func readAppIcon(path string) []byte {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".png" && ext != ".svg" {
 		return nil
@@ -211,5 +209,5 @@ func readAppIcon(path string) fyne.Resource {
 			return nil
 		}
 	}
-	return fyne.NewStaticResource(path, data)
+	return data
 }
