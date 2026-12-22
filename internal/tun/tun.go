@@ -34,10 +34,8 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/netif"
 )
 
-// DNSServer is the resolver address system DNS is pointed at. It's routed
-// into the TUN, where Xray answers anything sent to port 53 (the tun_dns
-// rule); nothing listens there on the internet (198.18.0.0/15 is reserved
-// for benchmarking), so a query that somehow escaped would go nowhere.
+// DNSServer is the virtual resolver address used by system DNS. Queries
+// to it must stay on the TUN even while routes are being replaced.
 const DNSServer = "198.18.0.53"
 
 // Mark is the socket mark (SO_MARK) on proxy-router's own connections on

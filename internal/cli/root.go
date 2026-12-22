@@ -320,17 +320,13 @@ var processResolvers = map[string]engine.Resolver{}
 // resolver returns one caching resolver per process (and interface and
 // settings), so reloads reuse it. Server names are looked up with DoH
 // outside the tunnel, from iface like the direct outbound, with the TUN
-// kill switch's socket mark (0 outside TUN mode); the system resolver, in
-// plain DNS, is only a fallback that can be turned off.
+// kill switch's socket mark (0 outside TUN mode).
 func (e *env) resolver(iface string, mark int) engine.Resolver {
-	key := fmt.Sprintf("%s/%d/%s/%t", iface, mark, e.cfg.PreferredIP, e.cfg.SystemDNSFallback)
+	key := fmt.Sprintf("%s/%d/%s", iface, mark, e.cfg.PreferredIP)
 	if r := processResolvers[key]; r != nil {
 		return r
 	}
 	lookup := engine.DoHLookup(config.DirectDoH, iface, mark)
-	if e.cfg.SystemDNSFallback {
-		lookup = engine.OrElse(lookup, engine.SystemLookup)
-	}
 	r := engine.CachingResolver(e.cfg.PreferredIP, resolveTTL, lookup)
 	processResolvers[key] = r
 	return r

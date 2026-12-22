@@ -92,13 +92,6 @@ func ApplyTweaks(obs []map[string]any, cfg *config.Config) ([]map[string]any, []
 		}
 	}
 
-	if ds := cfg.PreferredIPStrategy(); ds != "" {
-		so := child(ss, "sockopt")
-		if _, set := so["domainStrategy"]; !set {
-			so["domainStrategy"] = ds
-		}
-	}
-
 	// Don't leave empty objects behind.
 	if so, ok := ss["sockopt"].(map[string]any); ok && len(so) == 0 {
 		delete(ss, "sockopt")
@@ -107,6 +100,26 @@ func ApplyTweaks(obs []map[string]any, cfg *config.Config) ([]map[string]any, []
 		delete(ob, "streamSettings")
 	}
 	return obs, notes
+}
+
+// requireDNS prevents socket dials from falling back to the OS resolver
+// when Xray cannot resolve a name (including an unpinned server). Apply
+// this to imported chain helpers and separate XHTTP downloads as well.
+func requireDNS(obs []map[string]any, cfg *config.Config) {
+	strategy := "ForceIP" + strings.TrimPrefix(cfg.PreferredIPStrategy(), "UseIP")
+	for _, ob := range obs {
+		if ob["protocol"] == "dns" || ob["tag"] == "block" {
+			continue
+		}
+		ss := child(ob, "streamSettings")
+		child(ss, "sockopt")["domainStrategy"] = strategy
+		for _, key := range []string{"xhttpSettings", "splithttpSettings"} {
+			x, _ := ss[key].(map[string]any)
+			if ds, ok := x["downloadSettings"].(map[string]any); ok {
+				child(ds, "sockopt")["domainStrategy"] = strategy
+			}
+		}
+	}
 }
 
 // appendMask adds a finalmask entry, keeping masks the server already uses

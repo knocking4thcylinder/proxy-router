@@ -49,6 +49,13 @@ func nftRuleset(o Options) string {
 	fmt.Fprintf(&b, "\t\tmeta mark %#x return\n", Mark)
 	nftSet(&b, "ip daddr", v4, "return")
 	fmt.Fprintf(&b, "\t\tmeta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to %s\n", DNSServer)
+	b.WriteString("\t}\n")
+
+	// After DNAT, check the actual egress interface. During a restart
+	// the TUN route may be gone, or a socket may be bound to the uplink.
+	// Never let a query for the virtual resolver leave on another link.
+	b.WriteString("\tchain dns_egress {\n\t\ttype filter hook postrouting priority filter; policy accept;\n")
+	fmt.Fprintf(&b, "\t\tip daddr %s meta l4proto { tcp, udp } th dport 53 oifname != %q drop\n", DNSServer, o.Name)
 	b.WriteString("\t}\n}\n")
 	return b.String()
 }
