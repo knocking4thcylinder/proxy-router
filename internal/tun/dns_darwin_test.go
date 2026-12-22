@@ -70,8 +70,7 @@ func TestGlobalMagicDNSRemovesCompetingResolver(t *testing.T) {
 	const tun = "<dictionary> {\n ServerAddresses : <array> {\n  0 : 198.18.0.53\n }\n}\n"
 	var saved = backup
 	tunExists := true
-	var writes []string
-	fakeTools(t, func(cmd string) (string, error) {
+	cmds := fakeTools(t, func(cmd string) (string, error) {
 		switch cmd {
 		case "scutil --dns":
 			return magic, nil
@@ -89,18 +88,16 @@ func TestGlobalMagicDNSRemovesCompetingResolver(t *testing.T) {
 		default:
 			return "", errors.New("unexpected command: " + cmd)
 		}
-		writes = append(writes, strings.TrimPrefix(cmd, "scutil <<"))
 		return "", nil
 	})
 	if err := syncDNS(); err != nil {
 		t.Fatal(err)
 	}
-	wantCmds(t, &writes, "show "+tunDNSKey+"\n", "remove "+tunDNSKey+"\n", "show "+dnsBackupKey+"\n", restoreDNSScript(dnsBackup{Service: "WIFI"}))
-	writes = nil
+	wantCmds(t, cmds, "scutil --dns", "scutil <<show "+tunDNSKey+"\n", "scutil <<remove "+tunDNSKey+"\n",
+		"scutil <<show "+dnsBackupKey+"\n", "scutil <<"+restoreDNSScript(dnsBackup{Service: "WIFI"}))
+	*cmds = nil
 	if err := syncDNS(); err != nil {
 		t.Fatal(err)
 	}
-	if len(writes) != 1 || writes[0] != "show "+tunDNSKey+"\n" {
-		t.Fatalf("repeated global sync wrote %q", writes)
-	}
+	wantCmds(t, cmds, "scutil --dns", "scutil <<show "+tunDNSKey+"\n", "scutil <<show "+dnsBackupKey+"\n")
 }
