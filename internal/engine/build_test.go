@@ -125,20 +125,20 @@ rules:
 		tags = append(tags, o.Tag)
 	}
 	// The default first: Xray uses it for what no rule matches.
-	if strings.Join(tags, ",") != "direct,proxy,block,system,server:USA" {
+	if strings.Join(tags, ",") != "direct,proxy,block,system,server:USA,dns-out" {
 		t.Errorf("outbound tags = %v", tags)
 	}
 	r := got.Routing.Rules
-	// Xray's own server-name lookups first, then the system_route rule
+	// Xray's own server-name lookups and client DNS, then the system_route rule
 	// (Tailscale's IPs), the user's rules with domain+ip split, the
 	// catch-all.
-	if len(r) != 8 {
-		t.Fatalf("want 8 xray rules, got %d: %v", len(r), r)
+	if len(r) != 9 {
+		t.Fatalf("want 9 xray rules, got %d: %v", len(r), r)
 	}
 	if r[0]["outboundTag"] != "direct" || fmt.Sprint(r[0]["inboundTag"]) != "[dns-direct]" {
 		t.Errorf("server-name DNS must go direct: %v", r[0])
 	}
-	r = r[1:]
+	r = r[2:]
 	if r[0]["outboundTag"] != "system" || r[0]["ip"] == nil {
 		t.Errorf("system_route rule must come first: %v", r[0])
 	}

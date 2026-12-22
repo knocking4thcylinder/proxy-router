@@ -426,8 +426,13 @@ are bound to the physical interface so they never loop back into the TUN.
 
 ### DNS
 
-DNS is handled at `198.18.0.53` inside the TUN using Xray's cached
-DNS-over-HTTPS resolver (sending `*.ts.net` to the system resolver):
+On Linux, macOS and Windows, proxy-router intercepts port 53 on the TUN,
+SOCKS5 and HTTP CONNECT listeners before applying routing rules. Xray
+answers address queries with its cached DNS-over-HTTPS resolver. This also
+works in proxy-only mode for clients that send DNS through a listener.
+Applications that bypass the listeners need TUN mode for system-wide coverage.
+
+In TUN mode, the virtual resolver is `198.18.0.53`.
 
 - **Linux (systemd-resolved):** configures the TUN as the default DNS route
   (`~.` / `default-route`) and reverts on exit.
@@ -435,6 +440,8 @@ DNS-over-HTTPS resolver (sending `*.ts.net` to the system resolver):
   DNS queries into the TUN.
 - **macOS:** registers a catch-all resolver for public names; leaves
   Tailscale MagicDNS's global resolver in place when active.
+- **Windows:** sets DNS on the Wintun adapter and uses Windows Filtering
+  Platform rules to restrict DNS outside the tunnel.
 
 ### Kill switch
 
@@ -470,8 +477,15 @@ default file.
 
 `resolve_locally: true` (default) resolves destination hostnames over DoH
 through the tunnel and sends IP addresses to servers, avoiding broken
-server-side resolvers. A `dns:` section in `routing.yaml` replaces the
-default DoH servers.
+server-side resolvers. Turning this off still leaves port 53 interception
+and proxy server lookups enabled.
+
+Proxy server names use DoH directly via Cloudflare (`1.1.1.1`) or Google
+(`8.8.8.8`) so connecting does not depend on a working proxy. Failed
+lookups no longer fall back to the OS resolver, even in older configs
+with `system_dns_fallback: true`. Private `system_route` names such as
+`*.ts.net` still use the system resolver. A custom `dns:` section in
+`routing.yaml` replaces Xray's defaults, so use encrypted upstreams there.
 
 ### Tailscale & other VPNs
 

@@ -112,10 +112,9 @@ system_route:
 # servers used.
 resolve_locally: true
 
-# Server hostnames are looked up with DNS-over-HTTPS (1.1.1.1, 8.8.8.8)
-# outside the tunnel. If that fails, ask the system resolver, which sends
-# them in plain DNS for the network to see. false: never.
-system_dns_fallback: true
+# Proxy server hostnames always use DNS-over-HTTPS (1.1.1.1, 8.8.8.8)
+# outside the tunnel. Plain DNS on port 53 from TUN, SOCKS and HTTP clients
+# goes to the configured resolver even when resolve_locally is false.
 
 # ---- Happ's advanced settings ----
 
@@ -265,6 +264,6 @@ rules:
 # dns:
 #   servers:
 #     - https://1.1.1.1/dns-query
-#     - address: 77.88.8.8
+#     - address: https://8.8.8.8/dns-query
 #       domains: [geosite:category-ru]
 `

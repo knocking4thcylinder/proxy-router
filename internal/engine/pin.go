@@ -130,12 +130,6 @@ func keepHostname(ob map[string]any, host string) {
 // Lookup returns the addresses of host.
 type Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 
-// SystemLookup asks the system resolver: plain DNS, which the network can
-// read and tamper with.
-func SystemLookup(ctx context.Context, host string) ([]netip.Addr, error) {
-	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-}
-
 // DoHLookup asks the DNS-over-HTTPS servers in turn, connecting from iface
 // ("" = system routing) like the direct outbound, so the queries neither
 // show server names to the network nor depend on the tunnel. mark (0 for
@@ -149,12 +143,16 @@ func DoHLookup(servers []string, iface string, mark int) Lookup {
 		}
 		return internet.DialSystem(ctx, dest, &internet.SocketConfig{Interface: iface, Mark: int32(mark)})
 	}
-	client := &http.Client{Transport: &http.Transport{
-		DialContext:         dial,
-		ForceAttemptHTTP2:   true,
-		TLSHandshakeTimeout: 5 * time.Second,
-		IdleConnTimeout:     30 * time.Second,
-	}}
+	client := &http.Client{
+		// A redirect could switch to HTTP or require system DNS.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{
+			DialContext:         dial,
+			ForceAttemptHTTP2:   true,
+			TLSHandshakeTimeout: 5 * time.Second,
+			IdleConnTimeout:     30 * time.Second,
+		},
+	}
 	return dohLookup(client, servers)
 }
 
@@ -269,7 +267,7 @@ func CachingResolver(prefer string, ttl time.Duration, lookup Lookup) Resolver {
 		}
 		mu.Unlock()
 
-		// Room for DoHLookup's 4s per server and then a fallback.
+		// Room for DoHLookup's 4s per server.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		addrs, err := lookup(ctx, host)

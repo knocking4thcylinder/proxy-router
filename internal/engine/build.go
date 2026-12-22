@@ -135,12 +135,7 @@ func Build(p Plan) (map[string]any, []string, error) {
 		return nil, nil, fmt.Errorf("no server selected; pick one with `proxy-router use <server>`")
 	}
 	freedom := func(tag string) map[string]any {
-		ob := map[string]any{"tag": tag, "protocol": "freedom"}
-		if ds := cfg.PreferredIPStrategy(); ds != "" {
-			// sockopt, not settings: the newer Xray moved it there.
-			ob["streamSettings"] = map[string]any{"sockopt": map[string]any{"domainStrategy": ds}}
-		}
-		return ob
+		return map[string]any{"tag": tag, "protocol": "freedom"}
 	}
 	outbounds = append(outbounds, BindInterface([]map[string]any{freedom("direct")}, p.Interface)...)
 	// Xray's router drops blackhole for a blocking freedom firewall rule.
@@ -249,17 +244,13 @@ func Build(p Plan) (map[string]any, []string, error) {
 	routingRules := []map[string]any{{
 		"inboundTag": []string{config.DirectDNSTag}, "outboundTag": "direct", "ruleTag": "dns_direct",
 	}}
-	if p.TUNName != "" {
-		// Xray's DNS outbound answers A and AAAA using its cached resolver.
-		// Its default empty NOERROR response for other types lets clients
-		// that query HTTPS records continue with A and AAAA results.
-		outbounds = append(outbounds, map[string]any{
-			"tag": "dns-out", "protocol": "dns",
-		})
-		routingRules = append(routingRules, map[string]any{
-			"inboundTag": []string{"tun"}, "port": "53", "outboundTag": "dns-out", "ruleTag": "tun_dns",
-		})
-	}
+	// Intercept TCP and UDP from every client before system_route and user
+	// rules. A direct outbound can otherwise send plaintext DNS through
+	// the firewall exemption for proxy-router's own sockets.
+	outbounds = append(outbounds, map[string]any{"tag": "dns-out", "protocol": "dns"})
+	routingRules = append(routingRules, map[string]any{
+		"inboundTag": []string{"tun", "socks", "http"}, "port": "53", "outboundTag": "dns-out", "ruleTag": "client_dns",
+	})
 	routingRules = append(routingRules, sysRules...)
 	for i, r := range rules.Rules {
 		if isOldLocalRule(r) {
@@ -285,6 +276,7 @@ func Build(p Plan) (map[string]any, []string, error) {
 	targets[rules.Default].set(catchAll)
 	routingRules = append(routingRules, catchAll)
 	routingRules = dedupeRuleTags(routingRules)
+	requireDNS(outbounds, cfg)
 	outbounds = defaultFirst(outbounds, targets[rules.Default], balancers)
 
 	sniffing := map[string]any{
@@ -344,7 +336,9 @@ func Build(p Plan) (map[string]any, []string, error) {
 	}
 	if rules.DNS != nil {
 		out["dns"] = rules.DNS
-	} else if cfg.ResolveLocally || p.TUNName != "" {
+	} else {
+		// resolve_locally controls proxy destinations. Explicit DNS queries
+		// still need an encrypted resolver in proxy-only mode.
 		hosts := hostnames(outbounds)
 		if h := probeHost(out); h != "" && !slices.Contains(hosts, h) {
 			hosts = append(hosts, h)

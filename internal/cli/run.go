@@ -166,14 +166,11 @@ func (e *env) ownOptions(o runOptions) (engine.PingOptions, error) {
 	} else {
 		iface, _ = e.outboundInterface()
 	}
-	own := engine.PingOptions{Interface: iface, Config: e.cfg, Mark: mark}
-	if iface != "" || e.cfg.ResolveLocally {
-		// Resolve server hostnames here: in TUN mode the system resolver may
-		// be routed into the TUN, and with resolve_locally Xray's DNS goes
-		// through the proxy, which can't help find the proxy itself.
-		own.Resolve = e.resolver(iface, mark)
-	}
-	return own, nil
+	// Bootstrapping the proxy always needs DoH, even when the proxy
+	// resolves destination names on behalf of its clients.
+	return engine.PingOptions{
+		Interface: iface, Config: e.cfg, Mark: mark, Resolve: e.resolver(iface, mark),
+	}, nil
 }
 
 // serverOverride is the server this run uses instead of the selected one:
@@ -869,7 +866,7 @@ func geoCmd() *cobra.Command {
 				return err
 			}
 			iface, _ := e.outboundInterface()
-			o := engine.PingOptions{Interface: iface, Config: e.cfg, Resolve: e.resolverIf(iface)}
+			o := engine.PingOptions{Interface: iface, Config: e.cfg, Resolve: e.resolver(iface, 0)}
 			var errs []error
 			for name, url := range map[string]string{"geoip.dat": e.cfg.Geo.GeoIP, "geosite.dat": e.cfg.Geo.GeoSite} {
 				n, err := e.downloadGeo(cmd.Context(), nil, o, url, name)

@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"net"
 	"net/netip"
 	"time"
 
@@ -352,11 +351,7 @@ func lookupPingEndpoint(ctx context.Context, host string, resolve Resolver) ping
 			answer.err = errors.New("no addresses")
 		}
 	} else {
-		var ips []string
-		ips, answer.err = net.DefaultResolver.LookupHost(ctx, host)
-		if len(ips) > 0 {
-			answer.ip = ips[0]
-		}
+		answer.err = errors.New("no DNS resolver configured")
 	}
 	return answer
 }

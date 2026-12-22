@@ -634,7 +634,7 @@ func (e *env) pingOptions(parallel int) (engine.PingOptions, string) {
 		if runtime.GOOS == "windows" {
 			iface, err := netif.Physical(own)
 			if err != nil {
-				o.Resolve = e.resolverIf("")
+				o.Resolve = e.resolver("", 0)
 				return o, fmt.Sprintf("Cannot find an uplink outside %s: %v", own, err)
 			}
 			o.Interface, o.Resolve = iface, e.resolver(iface, 0)
@@ -646,7 +646,7 @@ func (e *env) pingOptions(parallel int) (engine.PingOptions, string) {
 			err = engine.ControlSockets(tun.OutsideControl(path))
 		}
 		if err != nil {
-			o.Resolve = e.resolverIf("")
+			o.Resolve = e.resolver("", 0)
 			return o, fmt.Sprintf("TUN mode is on (%s), but its service can't let ping around it (%v); "+
 				"servers are tested through it, and so through the server it uses", own, err)
 		}
@@ -656,7 +656,7 @@ func (e *env) pingOptions(parallel int) (engine.PingOptions, string) {
 		return o, fmt.Sprintf("TUN mode is on (%s); testing servers around it", own)
 	}
 	iface, note := e.outboundInterface()
-	o.Interface, o.Resolve = iface, e.resolverIf(iface)
+	o.Interface, o.Resolve = iface, e.resolver(iface, 0)
 	return o, note
 }
 
@@ -735,13 +735,6 @@ func speedText(bps float64) string {
 		return fmt.Sprintf("%.1f Mbit/s", mbit)
 	}
 	return fmt.Sprintf("%.0f Mbit/s", mbit)
-}
-
-func (e *env) resolverIf(iface string) engine.Resolver {
-	if iface == "" && !e.cfg.ResolveLocally {
-		return nil
-	}
-	return e.resolver(iface, 0)
 }
 
 func shortErr(err error) string {

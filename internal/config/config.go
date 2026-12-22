@@ -143,9 +143,9 @@ type Config struct {
 	// subscription, YouTube failed through every server until this was on.
 	ResolveLocally bool `yaml:"resolve_locally"`
 
-	// Look server hostnames up with the system resolver (plain DNS) when
-	// DNS-over-HTTPS to DirectDoH fails.
-	SystemDNSFallback bool `yaml:"system_dns_fallback"`
+	// Older generated files explicitly enabled plaintext fallback. Accept
+	// the key so they still load, but never downgrade after a DoH failure.
+	LegacySystemDNSFallback bool `yaml:"system_dns_fallback"`
 
 	// Happ's advanced settings.
 	Fragment    Fragment `yaml:"fragment"`
@@ -191,7 +191,6 @@ func defaults() *Config {
 	c.Mux = Mux{Concurrency: 8, XUDPConcurrency: 16, XUDPProxyUDP443: "reject"}
 	c.PreferredIP = "ipv4"
 	c.ResolveLocally = true
-	c.SystemDNSFallback = true
 	c.TUN.MTU = 1500
 	c.TUN.KillSwitch = true
 	return c
@@ -213,6 +212,9 @@ func Load(dir string) (*Config, error) {
 	}
 	if err := decodeStrict(data, c); err != nil {
 		return nil, fmt.Errorf("config.yaml: %w", err)
+	}
+	if c.LegacySystemDNSFallback {
+		c.Warnings = append(c.Warnings, "system_dns_fallback is ignored. Server lookups now require DNS over HTTPS.")
 	}
 	if err := c.validateTweaks(); err != nil {
 		return nil, fmt.Errorf("config.yaml: %w", err)

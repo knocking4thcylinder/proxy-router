@@ -470,14 +470,16 @@ func startThrough(s *share.Server, o PingOptions, url string) (*core.Instance, *
 		"log":       map[string]any{"loglevel": "none", "access": "none"},
 		"outbounds": obs,
 	}
-	if o.Config != nil && o.Config.ResolveLocally {
+	if o.Config != nil {
 		hosts := hostnames(obs)
 		if u, err := neturl.Parse(url); err == nil {
 			hosts = append(hosts, u.Hostname())
 		}
 		xc["dns"] = o.Config.LocalDNS(hosts)
 		// The server's name and the test host resolve outside the tunnel.
-		xc["outbounds"] = append(obs, BindInterface([]map[string]any{{"tag": "direct", "protocol": "freedom"}}, o.Interface)...)
+		obs = append(obs, BindInterface([]map[string]any{{"tag": "direct", "protocol": "freedom"}}, o.Interface)...)
+		requireDNS(obs, o.Config)
+		xc["outbounds"] = obs
 		xc["routing"] = map[string]any{"rules": []any{
 			map[string]any{"inboundTag": []string{config.DirectDNSTag}, "outboundTag": "direct"},
 			map[string]any{"network": "tcp,udp", "outboundTag": probeTag},
