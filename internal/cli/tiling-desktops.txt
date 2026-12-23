@@ -1,0 +1,13 @@
+hyprland
+sway
+swayfx
+i3
+i3-with-shmlog
+niri
+river
+bspwm
+awesome
+qtile
+dwm
+xmonad
+herbstluftwm

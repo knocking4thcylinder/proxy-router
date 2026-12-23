@@ -7,19 +7,23 @@ to `$XDG_CACHE_HOME/proxy-router/atlas/proxy-router-atlas` (by default under
 stale or damaged copy. If the graphics driver or a missing library prevents
 startup, the tray logs the failure in `panel.log`.
 
-Choose **Settings → Quit tray** or press **Ctrl+Q** while the panel has
-focus. Both close the panel and tray and leave the routing service running.
-Escape goes back or dismisses the panel.
+Right-click the icon for **Open** and **Quit Proxy Router**. Quitting
+from the menu or **Settings → Quit tray** leaves the routing service
+running. Escape goes back or dismisses the panel.
 
-Atlas also accepts **Super+Q** or **Alt+Q** when it detects that modifier.
-It infers the primary modifier from Hyprland's active bindings and reads
-the usual `set $mod` line from the loaded Sway or i3 configuration.
-Settings shows **Ctrl+Q** if detection is inconclusive or Atlas finds
-that the window manager already uses Mod+Q. Ctrl+Q always remains available
-in the panel.
+On standard desktops, the tray menu requests **Ctrl+O** and **Ctrl+Q**
+hints. Some tray hosts hide shortcut hints. With Atlas focused, Ctrl+O
+returns to the main panel and Ctrl+Q quits the tray. Neither is global.
 
-To override detection, set `PROXY_ROUTER_TRAY_MOD` to `Super`, `Alt` or
-`Ctrl`. Atlas also honors an exported `MODKEY`. For a desktop shortcut
+On detected tiling desktops, Atlas omits both hints and leaves both
+Ctrl shortcuts unbound. It infers the
+primary modifier from Hyprland's active bindings or reads `set $mod` from
+the loaded Sway or i3 configuration. Settings shows **Super+Q** or
+**Alt+Q** when available. If detection fails on a tiling desktop or
+the compositor already uses Mod+Q, the button appears without a shortcut.
+
+To override detection, set `PROXY_ROUTER_TRAY_MOD` to `Super` or `Alt`.
+Atlas also honors an exported `MODKEY`. For a desktop shortcut
 that works with the panel hidden, bind `proxy-router tray --quit` in
 your window manager.
 

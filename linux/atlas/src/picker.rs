@@ -127,10 +127,20 @@ impl Atlas {
     }
     pub fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
-        if self.quit_shortcut.matches(k) {
-            cx.stop_propagation();
-            self.quit_tray(cx);
-            return;
+        if let Some(shortcut) = &self.quit_shortcut {
+            if shortcut.matches_quit(k) {
+                cx.stop_propagation();
+                self.quit_tray(cx);
+                return;
+            }
+            if shortcut.matches_open(k) {
+                cx.stop_propagation();
+                self.page = Page::Home;
+                self.preview = None;
+                self.focus_page(window, cx);
+                cx.notify();
+                return;
+            }
         }
         if k.key == "escape" {
             self.back(cx);

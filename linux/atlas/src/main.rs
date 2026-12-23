@@ -46,7 +46,7 @@ struct Atlas {
     catalog: rules::Catalog,
     icons: badges::DesktopIcons,
     settings: settings::Settings,
-    quit_shortcut: quit_shortcut::QuitShortcut,
+    quit_shortcut: Option<quit_shortcut::QuitShortcut>,
     pending_page: Page,
     collapsed: HashSet<String>,
     preview: Option<Target>,
@@ -510,12 +510,12 @@ fn main() {
                     })
                     .detach();
                 }
-                // Query the compositor once per panel, off the UI thread.
+                // Leave the shortcut unset until desktop detection finishes.
                 let shortcut = cx.background_spawn(async { quit_shortcut::detect() });
                 cx.spawn(async move |this, cx| {
                     if let Some(shortcut) = shortcut.await {
                         let _ = this.update(cx, |this, cx| {
-                            this.quit_shortcut = shortcut;
+                            this.quit_shortcut = Some(shortcut);
                             cx.notify();
                         });
                     }
@@ -530,7 +530,7 @@ fn main() {
                     catalog: Default::default(),
                     icons: Default::default(),
                     settings: Default::default(),
-                    quit_shortcut: Default::default(),
+                    quit_shortcut: None,
                     focus,
                     field_focused: false,
                     fields: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),

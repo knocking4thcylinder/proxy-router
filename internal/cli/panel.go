@@ -135,6 +135,3 @@ func panelRequestWait(path, cmd string, a *panelAnchor, timeout time.Duration) b
 		time.Sleep(25 * time.Millisecond)
 	}
 }
-
-// panelAvailable says whether this build has the native control panel.
-func panelAvailable() bool { return nativePanel != nil }

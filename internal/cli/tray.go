@@ -46,14 +46,14 @@ func trayCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "tray",
 		Short: "Show a tray icon (menu bar icon on macOS) to control proxy-router",
-		Long: `Show an icon in the system tray (the menu bar on macOS) that shows whether
-proxy-router is connected, and lets you connect and disconnect, switch
-between proxy and TUN mode, pick a server and update subscriptions.
+		Long: `Show the connection status in the system tray (the menu bar on macOS).
+Click the icon to open the control panel. Right-click for Open and
+Quit Proxy Router. Builds without a panel put the controls in the menu.
 
 It controls the background service, like "start" and "stop" do; TUN mode
 asks for your password in a system dialog. With a TUN service that has a
 sudoers rule, connecting and disconnecting can use sudo without a password.
-"Start tray at login" in its menu makes the icon come back after a reboot.
+Enable "Start tray at login" to bring the icon back after a reboot.
 
 The tray runs in the background and returns right away. Quit it from
 Settings, its menu or with --quit. Use --foreground to stay attached
@@ -139,7 +139,8 @@ to the terminal.`,
 			if prepareTrayDesktop != nil {
 				prepareTrayDesktop()
 			}
-			if panelAvailable() && trayOpensPanelOnTap {
+			t.hasPanel = panelAvailable(exe)
+			if t.hasPanel && trayOpensPanelOnTap {
 				systray.SetOnTapped(t.togglePanel)
 				// The monitor must be listening before the first click.
 				watchTrayClicks(dir)
@@ -231,6 +232,7 @@ type tray struct {
 	dir, exe    string
 	userT, sysT service.Target
 	kick        chan struct{} // asks the loop to refresh now
+	hasPanel    bool
 
 	mu        sync.Mutex
 	lastError string // last failed action, visible even when notifications are disabled
@@ -244,8 +246,7 @@ type tray struct {
 	outdatedVal map[service.Scope]bool
 }
 
-// trayModel is everything the menu shows; the menu is rebuilt when it
-// changes.
+// trayModel supplies the panel, status icon, tooltip and menu-only builds.
 type trayModel struct {
 	icon       string // on, waiting, off, alert
 	status     string
@@ -280,6 +281,10 @@ func (t *tray) ready() {
 	// Give AppKit an image immediately, even while service queries run.
 	if runtime.GOOS == "darwin" {
 		setTrayIcon("off")
+	}
+	// Keep the panel menu stable across service and subscription updates.
+	if t.hasPanel {
+		t.buildPanelMenu()
 	}
 	t.refresh()
 	go func() {
@@ -382,8 +387,7 @@ func (t *tray) poke() {
 	}
 }
 
-// refresh rebuilds the menu if anything it shows changed. Only the loop
-// in ready (and ready itself, before it starts) calls it.
+// Only ready and its refresh loop update the icon and menu.
 func (t *tray) refresh() {
 	m := t.model()
 	t.mu.Lock()
@@ -395,8 +399,10 @@ func (t *tray) refresh() {
 	}
 	setTrayIcon(m.icon)
 	systray.SetTooltip(m.tooltip())
-	systray.ResetMenu()
-	t.build(m)
+	if !t.hasPanel {
+		systray.ResetMenu()
+		t.build(m)
+	}
 }
 
 func (t *tray) model() trayModel {
@@ -538,6 +544,20 @@ func (m trayModel) tooltip() string {
 	return strings.Join(append([]string{"proxy-router " + version(), m.status}, m.details...), "\n")
 }
 
+func (t *tray) buildPanelMenu() {
+	open := systray.AddMenuItem("Open", "Show the control window")
+	quit := systray.AddMenuItem("Quit Proxy Router", "Leaves the background service running")
+	// AppKit handles key equivalents. Linux publishes hints to the menu
+	// host, and Atlas handles the same keys while the panel has focus.
+	if mod := trayMenuModifier(); mod != 0 {
+		open.SetShortcut(mod, "o")
+		quit.SetShortcut(mod, "q")
+	}
+	t.onClick(open, false, t.openPanel)
+	t.onClick(quit, false, systray.Quit)
+}
+
+// Without Atlas the tray menu is the only graphical control surface.
 // build lays the menu out one line per decision: the status and the
 // switch, then server, mode and addresses, then the rarely used rest under
 // More. Problems get a line at the top only while there are any.
@@ -554,9 +574,6 @@ func (t *tray) build(m trayModel) {
 				t.run("Connecting…", m.needRoot, "start", modeFlag(m.tun))
 			})
 		}
-	}
-	if panelAvailable() {
-		t.onClick(systray.AddMenuItem("Open Panel", "Show the control window"), false, t.openPanel)
 	}
 	systray.AddSeparator()
 

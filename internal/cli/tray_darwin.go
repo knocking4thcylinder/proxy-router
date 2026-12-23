@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"fyne.io/systray"
 	"golang.org/x/sys/unix"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
@@ -45,6 +46,10 @@ const trayOpensPanelOnTap = true
 // iconLabelPad goes after the label of an item with an icon; macOS sizes
 // menus right without it.
 const iconLabelPad = ""
+
+func panelAvailable(string) bool { return nativePanel != nil }
+
+func trayMenuModifier() systray.KeyModifier { return systray.KeyModifierSuper }
 
 func trayAvailable() error { return nil }
 
