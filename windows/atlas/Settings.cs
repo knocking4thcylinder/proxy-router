@@ -65,12 +65,12 @@ internal sealed partial class AtlasWindow
                 return Task.CompletedTask;
             }));
             body.Children.Add(Option("\uE8B7", "Files and logs", "", Files));
-            if (router.OwnsWorker)
+            if (router.OwnsWorker && !router.RestartRequired)
                 body.Children.Add(Option("\uE72C", "Restart routing", "", () => Change(new("restart"), Settings, "Restarting…")));
-            if (router.RestartRequired) body.Children.Add(Hint("Update installed. Quit and reopen Proxy Router."));
+            if (router.RestartRequired) body.Children.Add(Hint("Update installed. Routing continues until you disconnect, then the tray will reopen."));
             else if (!string.IsNullOrEmpty(latest))
                 body.Children.Add(Option("\uE896", "Install update", latest, () =>
-                    Confirm("Install update?",  $"Install {latest}? Disconnect first. The tray will reopen after installation.",
+                    Confirm("Install update?",  $"Install {latest}? The tray will reopen when routing is disconnected.",
                         "Install update", () => Change(new("update"), Settings, "Installing update…"), Settings)));
             else body.Children.Add(Option("\uE72C", latest == null ? "Check for updates" : "Up to date", "", () =>
                 Perform(async () => { var token = generation; latest = await router.Read<string>(new("check")); if (StillHere(token)) Settings(); }, "Checking for updates…")));

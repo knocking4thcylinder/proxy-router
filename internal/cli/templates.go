@@ -38,7 +38,7 @@ update_interval: 12h
 auto_update_domains: true
 
 # Check GitHub for a newer release and install it: the background service
-# updates its own copy and restarts, and the tray updates the binary it runs
+# stages its copy for its next start. The tray updates the binary it runs
 # from. "proxy-router update" does the same by hand. enabled: false or
 # interval: 0 turns it off. channel: auto follows the build (stable, or
 # nightly if this binary came from a nightly build); "stable" and "nightly"

@@ -39,21 +39,36 @@ still trusts.
   executable in place so the removal can be retried. The tray uses the
   password dialog when `sudo` or the rule is unavailable.
 
+### Linux process lookup
+
+The system TUN unit uses `CAP_SYS_PTRACE` to identify sockets across user
+IDs by reading the executable and file-descriptor links in `/proc`. This
+capability grants broader access to process data than those links alone.
+The unit denies debugger syscalls, cross-process memory transfer syscalls
+and `pidfd_getfd`. This is still a privileged service. The user proxy unit
+does not gain any capabilities.
+
+Binary updates leave existing unit definitions untouched. On Linux, run
+`proxy-router start --tun` at the next planned connection to install the
+updated definition. Until then, a service that cannot identify the owner
+blocks unmatched TUN connections when protected process rules are active.
+
 ## What still trusts your proxy-router binary
 
 The copy root runs has to come from somewhere: from the `proxy-router`
 binary you run. So installing the TUN service the first time, and
-`restart` when the service has a different build (the tray's "Update
-Service to This Build"), run *your* binary as root, which then copies
+`restart` or the tray’s **Update service** action when the service has a
+different build, run *your* binary as root, which then copies
 itself into place. Anything that can replace that binary (anything
 running as you) gets root when you next approve one of those. `start`
 says `installing this build (...) as the TUN service's binary` when it's
 about to do that. Approve it only for a build you just installed.
 
 A manual `update` uses the installed service helper when it supports
-release updates. On older installations the password dialog authorizes the
-current CLI to upgrade the service. Root fetches the selected GitHub release
-and verifies its checksum before installing it. A manual service update
+staging releases without restarting. On older installations the password
+dialog authorizes the current CLI to upgrade the service. Root fetches
+the selected GitHub release metadata and verifies the archive checksum
+before installing it. A manual service update
 revokes the previous tray rule so a downgrade can safely use an older
 build. On Linux a later polkit-authorized start can provision a new rule.
 

@@ -259,6 +259,20 @@ func Build(p Plan) (map[string]any, []string, error) {
 				"local names still go direct by their IPs. Delete that line from the rules file to silence this.",
 				r.Label(i), strings.Join(oldLocalDomains, ", ")))
 		}
+		// Isolate the TUN half of shared process rules. Only TUN flows
+		// use the OS ownership snapshot in prepareProcessRules.
+		if p.TUNName != "" && len(r.Process) > 0 && (len(r.Inbound) == 0 || slices.Contains(r.Inbound, "tun")) {
+			other := r
+			if len(other.Inbound) == 0 {
+				other.Inbound = config.StringList{"socks", "http"}
+			} else {
+				other.Inbound = slices.DeleteFunc(slices.Clone(r.Inbound), func(tag string) bool { return tag == "tun" })
+			}
+			if len(other.Inbound) > 0 {
+				routingRules = append(routingRules, xrayRules(other, targets[r.Outbound])...)
+			}
+			r.Inbound = config.StringList{"tun"}
+		}
 		routingRules = append(routingRules, xrayRules(r, targets[r.Outbound])...)
 	}
 	// Catch-all for the default. With IPIfNonMatch it only matches IPs:

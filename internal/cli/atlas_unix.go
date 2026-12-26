@@ -162,7 +162,7 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 			return nil, errors.New(m.configErr)
 		}
 		if q.Action == "restart" {
-			t.run("Restarting…", m.needRoot || m.tun, "restart")
+			t.run("Updating service…", m.needRoot || m.tun, stageLocalBuild)
 			break
 		}
 		if q.Action == "mode" {

@@ -41,7 +41,7 @@ extension AtlasView {
             settingSwitch("Start tray at login", "power", "login", s.Login)
             option("Files and logs", "folder") { model.show(.files) }
             if s.Outdated && !s.Foreground {
-                option("Update service", "arrow.clockwise", "Restart") { model.change("restart") }.disabled(s.Busy)
+                option("Update service", "arrow.clockwise", "Next start") { model.change("restart") }.disabled(s.Busy)
             }
             if let latest = model.update, !latest.isEmpty {
                 option("Install update", "arrow.down.circle", latest) { confirmUpdate = true }
@@ -49,7 +49,7 @@ extension AtlasView {
                     .confirmationDialog("Install " + latest + "?", isPresented: $confirmUpdate, titleVisibility: .visible) {
                         Button("Install update") { model.change("update") }
                         Button("Cancel", role: .cancel) {}
-                    } message: { Text("The tray will reopen. Routing may pause while services restart.") }
+                    } message: { Text("The tray will reopen. Routing continues with the current version until the service starts again.") }
             } else {
                 option(model.update == nil ? "Check for updates" : "Up to date", "arrow.clockwise") {
                     model.checkUpdate()

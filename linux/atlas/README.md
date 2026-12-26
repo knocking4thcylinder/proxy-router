@@ -92,7 +92,7 @@ name, match, group or destination, or to delete it. Use the group menu to
 rename a group, change all its destinations or ungroup its rules.
 
 Settings includes traffic mode, auto-switch, login startup, files and logs,
-service restart when outdated, updates and local proxy address copying.
+service updates for the next start and local proxy address copying.
 
 Search and rule fields support click placement, drag selection, double-click
 word selection and triple-click select all. Use arrows, Home and End with

@@ -110,4 +110,5 @@ case ":$PATH:" in
 esac
 
 echo
-echo "If the background service is installed, run: proxy-router restart"
+echo "To update an installed service without interrupting routing, choose Update service in Settings."
+echo "Use proxy-router restart only when you are ready to interrupt the session."

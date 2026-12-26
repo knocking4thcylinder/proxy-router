@@ -39,7 +39,7 @@ exemptions. Reconnect after changing tunnel settings.
 
 The default directory is `%APPDATA%\proxy-router`. Pass `--dir` to the CLI
 to use a separate config. Updates replace the bundled executable. After an in-app update,
-Atlas relaunches to load the new build. Automatic updates use the
+Atlas waits for you to disconnect before relaunching with the new build. Automatic updates use the
 configured channel and interval while the panel is hidden and routing
 is disconnected. Each bundle is extracted once under
 `%LOCALAPPDATA%\proxy-router\atlas` using its content hash.

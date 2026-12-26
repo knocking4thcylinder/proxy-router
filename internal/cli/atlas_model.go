@@ -225,7 +225,11 @@ func (q atlasRequest) applyAtlas(dir string, prefs *pickerPrefs, selectServer fu
 		if err != nil {
 			return nil, err
 		}
-		latest := panelLatest(update.NewClient(), channel)
+		client, err := updateClient(dir)
+		if err != nil {
+			return nil, err
+		}
+		latest := panelLatest(client, channel)
 		if latest == "" {
 			return nil, errors.New("Could not check for updates")
 		}

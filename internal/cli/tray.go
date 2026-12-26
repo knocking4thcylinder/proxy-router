@@ -343,11 +343,11 @@ func (t *tray) autoUpdateLoop() {
 func (t *tray) updateSelf(channel string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	client := update.NewClient()
-	var (
-		rel *update.Release
-		err error
-	)
+	client, err := updateClient(t.dir)
+	if err != nil {
+		return "", err
+	}
+	var rel *update.Release
 	if channel == update.NightlyChannel {
 		rel, err = client.Nightly(ctx)
 	} else {
@@ -629,7 +629,7 @@ func (t *tray) warnings(m trayModel) {
 	}
 	if m.outdated && !m.foreground {
 		t.onClick(systray.AddMenuItem("⚠ Update the Service to This Build", "The service runs a different build of proxy-router"), m.busy, func() {
-			t.run("Restarting…", m.needRoot || m.tun, "restart")
+			t.run("Updating service…", m.needRoot || m.tun, stageLocalBuild)
 		})
 	}
 }
@@ -852,7 +852,7 @@ func (t *tray) run(what string, root bool, args ...string) {
 		// desktop's dialog, and only run that part as root.
 		argv := append([]string{t.exe, "--dir", t.dir}, args...)
 		switch args[0] {
-		case "start", "stop", "restart", "update":
+		case "start", "stop", "restart", "update", stageLocalBuild:
 			argv = append(argv, "--password-dialog")
 		}
 		cmd := exec.Command(argv[0], argv[1:]...)

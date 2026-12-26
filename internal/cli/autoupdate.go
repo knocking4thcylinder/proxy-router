@@ -11,8 +11,8 @@ import (
 
 // autoUpdateLoop checks for a new release while the background service
 // runs and, when there is one, installs it into the service's own binary.
-// The caller restarts the service so the new build is used.
-func autoUpdateLoop(ctx context.Context, ready chan<- string) {
+// The current session keeps routing until the next normal start.
+func autoUpdateLoop(ctx context.Context, tun bool) {
 	// Let the tunnel (and, in TUN mode, the network wait) settle first.
 	if !sleepContext(ctx, 2*time.Minute) {
 		return
@@ -23,7 +23,7 @@ func autoUpdateLoop(ctx context.Context, ready chan<- string) {
 			fmt.Fprintf(os.Stderr, "auto-update: %v\n", err)
 		} else if a := e.cfg.AutoUpdate; a.Enabled && a.Interval.D() > 0 {
 			delay = a.Interval.D()
-			tag, err := autoUpdateOnce(ctx, updateChannel(a.Channel))
+			tag, err := autoUpdateOnce(ctx, e, tun)
 			switch {
 			case err != nil:
 				fmt.Fprintf(os.Stderr, "auto-update: %v\n", err)
@@ -33,7 +33,7 @@ func autoUpdateLoop(ctx context.Context, ready chan<- string) {
 					delay = time.Hour
 				}
 			case tag != "":
-				ready <- tag
+				fmt.Fprintf(os.Stderr, "%s auto-update: staged %s for the next service start\n", time.Now().Format(time.TimeOnly), tag)
 				return
 			}
 		}
@@ -46,9 +46,8 @@ func autoUpdateLoop(ctx context.Context, ready chan<- string) {
 // autoUpdateOnce installs the latest release from channel over the
 // service's binary and returns its version, or "" when it is already
 // current. A newer file that this process isn't running yet (another
-// updater replaced it) is reported as well, so the caller restarts into it
-// without downloading it again.
-func autoUpdateOnce(ctx context.Context, channel string) (string, error) {
+// updater replaced it) is reported as well, without downloading it again.
+func autoUpdateOnce(ctx context.Context, e *env, tun bool) (string, error) {
 	// Local builds aren't releases; replacing them would make debugging
 	// confusing.
 	if !update.IsRelease(version()) {
@@ -67,6 +66,13 @@ func autoUpdateOnce(ctx context.Context, channel string) (string, error) {
 	defer cancel()
 
 	client := update.NewClient()
+	if !tun {
+		client, err = proxyUpdateClient(e.cfg)
+		if err != nil {
+			return "", err
+		}
+	}
+	channel := updateChannel(e.cfg.AutoUpdate.Channel)
 	var rel *update.Release
 	if channel == update.NightlyChannel {
 		rel, err = client.Nightly(ctx)
@@ -84,7 +90,6 @@ func autoUpdateOnce(ctx context.Context, channel string) (string, error) {
 		return "", nil
 	}
 	if v, ok := binaryVersion(exe); ok && update.Compare(target, v) <= 0 {
-		fmt.Fprintf(os.Stderr, "%s auto-update: %s is already installed; restarting into it\n", time.Now().Format(time.TimeOnly), v)
 		return v, nil
 	}
 	fmt.Fprintf(os.Stderr, "%s auto-update: installing %s\n", time.Now().Format(time.TimeOnly), target)

@@ -1,6 +1,9 @@
 package service
 
 import (
+	"bufio"
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -8,7 +11,63 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestStagingKeepsRunningBinaryAlive(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("no background service on this platform")
+	}
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "service")
+	if err := copyBinary(cat, dst); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, dst)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		in.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	}()
+	reader := bufio.NewReader(out)
+	check := func(message string) {
+		t.Helper()
+		if _, err := io.WriteString(in, message+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := reader.ReadString('\n'); err != nil || got != message+"\n" {
+			t.Fatalf("running process returned %q, %v", got, err)
+		}
+	}
+	check("before")
+	if err := os.WriteFile(dst+".new", []byte("#!/bin/sh\necho updated\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyBinary(dst+".new", dst); err != nil {
+		t.Fatal(err)
+	}
+	check("after")
+	if got, err := exec.CommandContext(ctx, dst).Output(); err != nil || string(got) != "updated\n" {
+		t.Fatalf("next start returned %q, %v", got, err)
+	}
+}
 
 // TestDefinitionLints checks the generated plist / unit with the platform's
 // own validator, including arguments that need quoting.
@@ -172,7 +231,9 @@ func TestSystemHardening(t *testing.T) {
 			"NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=read-only", "PrivateTmp=yes",
 			"DevicePolicy=closed", "DeviceAllow=/dev/net/tun rw", "StandardOutput=journal",
 			"StateDirectory=proxy-router", "RuntimeDirectory=proxy-router", "UMask=0077",
-			"CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_DAC_READ_SEARCH",
+			"CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_DAC_READ_SEARCH CAP_SYS_PTRACE",
+			"SystemCallFilter=~@debug ptrace process_vm_readv process_vm_writev pidfd_getfd process_madvise kcmp",
+			"SystemCallErrorNumber=EPERM",
 			"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
 			"Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin",
 		}

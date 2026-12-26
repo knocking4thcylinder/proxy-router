@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -35,8 +36,24 @@ func TestSingleTUNAppRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Run a private copy so the test can replace its own executable
+		// without touching the parent test binary or the Go build cache.
+		src, err := os.Open(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer src.Close()
+		exe = filepath.Join(t.TempDir(), "test-app")
+		dst, err := os.OpenFile(exe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = io.Copy(dst, src)
+		if closeErr := dst.Close(); err != nil || closeErr != nil {
+			t.Fatalf("copy: %v, close: %v", err, closeErr)
+		}
 		cmd := exec.Command("unshare", "-Urn", exe, "-test.run=^TestSingleTUNAppRoutes$", "-test.v", "-test.timeout=30s")
-		cmd.Env = append(os.Environ(), "PR_TEST_TUN_NS=1")
+		cmd.Env = append(os.Environ(), "PR_TEST_TUN_NS=1", "PR_TEST_TUN_COPY="+exe)
 		out, err := cmd.CombinedOutput()
 		t.Logf("%s", out)
 		if err != nil {
@@ -170,6 +187,21 @@ func TestSingleTUNAppRoutes(t *testing.T) {
 	apps["test process"] = config.AppRoute{Group: "manual", Server: "A", Process: strings.TrimSuffix(filepath.Base(exe), ".exe")}
 	stop = start()
 	check(t, "gemini.google.com", "B")
+	check(t, "accounts.google.com", "A")
+	// New connections from the old process must still use A after a
+	// replacement. No reload or process restart between the two dials.
+	if exe != os.Getenv("PR_TEST_TUN_COPY") || filepath.Base(exe) != "test-app" {
+		t.Fatal("expected a disposable executable")
+	}
+	if err := os.WriteFile(exe+".next", []byte("new build"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(exe+".next", exe); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink("/proc/self/exe"); err != nil || target != exe+" (deleted)" {
+		t.Fatalf("unexpected executable after update: %s (%v)", target, err)
+	}
 	check(t, "accounts.google.com", "A")
 	stop()
 	apps["network"] = config.AppRoute{Direct: true, IP: "203.0.113.0/24"}

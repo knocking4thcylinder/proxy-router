@@ -158,7 +158,7 @@ internal sealed partial class AtlasWindow : Window
             if (closed || pending) return;
             var key = System.Text.Json.JsonSerializer.Serialize(snapshot);
             if (pollFailed) { pollFailed = false; Message(snapshot.Problem, true); }
-            if (!router.Preview && snapshot.UpdateSeconds > 0 && !snapshot.Connected && !router.OwnsWorker)
+            if (!router.Preview && !router.RestartRequired && snapshot.UpdateSeconds > 0 && !snapshot.Connected && !router.OwnsWorker)
             {
                 var now = Environment.TickCount64;
                 bool due = nextUpdate > 0 && now >= nextUpdate;
@@ -171,7 +171,7 @@ internal sealed partial class AtlasWindow : Window
                         if (!closed && !AppWindow.IsVisible && found.Length > 0)
                         {
                             await router.Change(new("update"), snapshot);
-                            if (!closed) Close();
+                            if (!closed && !router.OwnsWorker) Close();
                         }
                     }, "Checking for updates…");
                     return;
@@ -213,7 +213,8 @@ internal sealed partial class AtlasWindow : Window
         var token = generation;
         await router.Change(q, data);
         if (closed) return;
-        if (router.RestartRequired) { Close(); return; }
+        // Closing Atlas also stops its routing worker and releases the WFP filters.
+        if (router.RestartRequired && !router.OwnsWorker) { Close(); return; }
         data = await router.Refresh();
         lastSnapshot = System.Text.Json.JsonSerializer.Serialize(data);
         if (StillHere(token)) done(); else if (!closed && back == null) Home();

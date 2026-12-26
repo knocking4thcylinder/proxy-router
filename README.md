@@ -171,7 +171,7 @@ your default route.
 Click **Add rule** and choose a tab:
 
 - **Apps** — installed desktop apps (matches the bundle and helpers on
-  macOS, or launcher executable name on Linux). Use manual entry for apps
+  macOS, or the executable name on Linux and Windows). Use manual entry for apps
   behind shared launchers.
 - **CLI** — executables on `PATH`, common install directories, and T3's
   managed tool directories (including **Antigravity CLI · T3**, which
@@ -191,6 +191,21 @@ custom domains (most specific first), service presets, IP/CIDR (longest
 prefix first), then executable matches. If a pinned server disappears or
 becomes ambiguous, matching traffic is blocked until you re-assign it.
 
+During an app update, **All traffic** checks the socket owner once per
+connection. Protected rules follow common replacements, including deleted
+Linux executables, backup names, changes to a version directory and
+Windows `Update.exe` helpers in recognized app folders. Direct exceptions
+do not follow these replacements. If a non-Direct process rule is active
+and the owner is unknown, or an exact executable name appears at an
+unexpected path, otherwise unmatched traffic is blocked. This can also
+affect unrelated programs with the same filename.
+
+A separate installer or system update service can have its own identity.
+Give it a rule of its own or use a server as your default route. For the
+strictest policy, use `default: block` in [routing.yaml](#routing-rules)
+and review explicit Direct rules and [kill switch exemptions](#kill-switch).
+Proxy-only mode covers only programs that use the proxy.
+
 Run `proxy-router config --tun -q` to validate, `proxy-router status` to
 see loaded/blocked counts, or `sudo proxy-router run --foreground --tun -vv`
 to log matched rules.
@@ -208,8 +223,9 @@ restarts on crash and starts automatically:
 
 - Changes to `use`, `sub update`, `config.yaml`, and `routing.yaml` apply
   live.
-- After rebuilding locally, run `proxy-router restart` so the service
-  updates its own copy of the binary. `status` warns when it is outdated.
+- After rebuilding locally, choose **Update service** in Settings to copy
+  the build for the next start. An explicit `proxy-router restart` interrupts
+  the current session.
 - At boot or login, TUN mode waits for a network connection and for any
   other VPN to disconnect.
 - For foreground debugging, use `proxy-router run --foreground` (or
@@ -222,8 +238,10 @@ root and the optional Linux polkit policy.
 ## Updates
 
 `proxy-router update` checks GitHub, downloads the archive for your
-platform, verifies its SHA-256 against `SHA256SUMS`, replaces the binary
-atomically, and updates installed services (restarting running ones):
+platform, verifies its SHA-256 against `SHA256SUMS`, and replaces the CLI
+and installed service binaries. **Running sessions keep routing with the
+current build until the next start.** Use `proxy-router status` to see the
+running version.
 
 ```sh
 proxy-router update --check     # check only
@@ -235,6 +253,17 @@ proxy-router update --force     # reinstall or downgrade
 ```
 
 In the desktop app, open **Settings** to check for and install updates.
+The Linux and macOS tray can reopen independently of the service. On
+Windows, the tray keeps its routing worker and firewall filters active
+until you disconnect, then reopens with the new build.
+
+While connected, update checks and downloads follow TUN routing or use
+the running local HTTP or SOCKS proxy in proxy-only mode. If that proxy
+fails, the updater fails without retrying directly.
+
+On Linux, binary updates leave the systemd unit in place. At your next
+planned TUN connection, run `proxy-router start --tun` to apply the
+[process lookup permissions](packaging/README.md#linux-process-lookup).
 
 ### Nightly builds
 

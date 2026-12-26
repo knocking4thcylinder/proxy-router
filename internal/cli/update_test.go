@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,6 +14,20 @@ import (
 	"github.com/knocking4thcylinder/proxy-router/internal/service"
 	"github.com/knocking4thcylinder/proxy-router/internal/update"
 )
+
+func TestServiceHelperAdvertisesStaging(t *testing.T) {
+	for _, name := range []string{stageServiceUpdate, applyServiceUpdate} {
+		root := newRootCmd([]string{name, "--help"})
+		var help bytes.Buffer
+		root.SetOut(&help)
+		if err := root.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(help.String(), stageServiceUpdate+" tag version") || !strings.Contains(help.String(), "--archive") {
+			t.Errorf("unrecognized staging helper for %s: %s", name, help.String())
+		}
+	}
+}
 
 func TestManualUpdateDowngradeSelection(t *testing.T) {
 	if _, _, ok := update.AssetName(runtime.GOOS, runtime.GOARCH); !ok {
@@ -165,24 +180,24 @@ func TestServiceUpdateChecksPublishedVersion(t *testing.T) {
 func TestApplyManualServiceUpdate(t *testing.T) {
 	const stable = "v0.1.2"
 	const nightly = "v0.1.3-nightly.20261118.42.abc1234"
-	errCopy, errRestart := errors.New("copy failed"), errors.New("restart failed")
+	errCopy := errors.New("copy failed")
 	for _, tt := range []struct {
-		name                string
-		scope               service.Scope
-		status              service.Status
-		allowDowngrade      bool
-		copyErr, restartErr error
-		wantCalls           []string
+		name           string
+		scope          service.Scope
+		status         service.Status
+		allowDowngrade bool
+		copyErr        error
+		wantCalls      []string
 	}{
 		{
-			name: "channel switch restarts the running user service", scope: service.User,
+			name: "channel switch stages for the running user service", scope: service.User,
 			status: service.Status{Installed: true, Running: true, Enabled: true}, allowDowngrade: true,
-			wantCalls: []string{"copy", "restart"},
+			wantCalls: []string{"copy"},
 		},
 		{
-			name: "forced downgrade restarts the running system service", scope: service.System,
+			name: "forced downgrade stages for the running system service", scope: service.System,
 			status: service.Status{Installed: true, Running: true}, allowDowngrade: true,
-			wantCalls: []string{"copy", "restart"},
+			wantCalls: []string{"copy"},
 		},
 		{
 			name: "stopped system service stays stopped", scope: service.System,
@@ -201,11 +216,6 @@ func TestApplyManualServiceUpdate(t *testing.T) {
 			status: service.Status{Installed: true, Running: true}, allowDowngrade: true,
 			copyErr: errCopy, wantCalls: []string{"copy"},
 		},
-		{
-			name: "restart failure propagates", scope: service.User,
-			status: service.Status{Installed: true, Running: true}, allowDowngrade: true,
-			restartErr: errRestart, wantCalls: []string{"copy", "restart"},
-		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			target := service.Target{Scope: tt.scope}
@@ -217,17 +227,8 @@ func TestApplyManualServiceUpdate(t *testing.T) {
 					t.Errorf("copy target = %+v, source = %q", got, source)
 				}
 				return tt.copyErr
-			}, func(got service.Target) error {
-				calls = append(calls, "restart")
-				if got != target {
-					t.Errorf("restart target = %+v, want %+v", got, target)
-				}
-				return tt.restartErr
 			})
 			wantErr := tt.copyErr
-			if wantErr == nil {
-				wantErr = tt.restartErr
-			}
 			if !errors.Is(err, wantErr) {
 				t.Errorf("apply error = %v, want %v", err, wantErr)
 			}
