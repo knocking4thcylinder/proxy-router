@@ -7,11 +7,17 @@ namespace Atlas;
 
 internal sealed partial class AtlasWindow
 {
-    private void Confirm(string title, string detail, string verb, Action apply, Action cancel)
+    private void Confirm(string title, string detail, string verb, Action apply, Action cancel, string warning = "")
     {
         var body = Sheet(title, cancel);
         body.Children.Add(Hint(detail));
-        body.Children.Add(Commit(verb, apply, verb == "Delete"));
+        if (!string.IsNullOrEmpty(warning))
+        {
+            var note = Hint(warning);
+            note.Foreground = Brush(Danger);
+            body.Children.Add(note);
+        }
+        body.Children.Add(Commit(verb, apply, verb is "Delete" or "Remove"));
         body.Children.Add(Link("Cancel", cancel));
     }
 

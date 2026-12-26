@@ -91,8 +91,11 @@ domain, URL, process path, IP address or subnet. Click a rule to edit its
 name, match, group or destination, or to delete it. Use the group menu to
 rename a group, change all its destinations or ungroup its rules.
 
-Settings includes traffic mode, auto-switch, login startup, files and logs,
-service updates for the next start and local proxy address copying.
+In **Settings → Subscriptions**, add an HTTPS link, refresh individual
+providers or **Update all**, and review affected routes before removal.
+The **All traffic** switch changes between tunnel and proxy-only mode.
+Settings also includes auto-switch, login startup, files and logs, service
+updates for the next start and local proxy address copying.
 
 Search and rule fields support click placement, drag selection, double-click
 word selection and triple-click select all. Use arrows, Home and End with

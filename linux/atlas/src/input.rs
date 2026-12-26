@@ -9,6 +9,24 @@ pub enum Field {
     Match,
     Name,
     Group,
+    SubscriptionUrl,
+    SubscriptionName,
+}
+
+// Keep the shaped line's UTF-8 byte offsets and UTF-16 input ranges aligned
+// with the original while hiding the URL from rendering and accessibility.
+fn display_text(field: Field, text: &str) -> String {
+    if field != Field::SubscriptionUrl {
+        return text.to_owned();
+    }
+    text.chars()
+        .map(|c| match c.len_utf8() {
+            1 => '*',
+            2 => '·',
+            3 => '•',
+            _ => '🔒',
+        })
+        .collect()
 }
 
 #[derive(Default, Clone, Copy)]
@@ -120,6 +138,8 @@ impl Atlas {
     }
     fn active_field(&self) -> Option<Field> {
         match self.page {
+            Page::AddSubscription if self.settings.add.name_focus => Some(Field::SubscriptionName),
+            Page::AddSubscription => Some(Field::SubscriptionUrl),
             Page::Editor if !self.draft.section_focus => Some(Field::Name),
             Page::Group | Page::Editor => Some(Field::Group),
             Page::Add | Page::Match => Some(Field::Match),
@@ -129,6 +149,8 @@ impl Atlas {
     }
     fn contents(&self, field: Field) -> &str {
         match field {
+            Field::SubscriptionUrl => &self.settings.add.url,
+            Field::SubscriptionName => &self.settings.add.name,
             Field::Server => &self.picker.query,
             Field::Match => &self.draft.query,
             Field::Name => &self.draft.alias,
@@ -137,6 +159,8 @@ impl Atlas {
     }
     fn editing(&mut self) -> Option<(&mut String, &mut Input)> {
         let text = match self.input.field? {
+            Field::SubscriptionUrl => &mut self.settings.add.url,
+            Field::SubscriptionName => &mut self.settings.add.name,
             Field::Server => &mut self.picker.query,
             Field::Match => &mut self.draft.query,
             Field::Name => &mut self.draft.alias,
@@ -214,7 +238,7 @@ impl Atlas {
                 s.head = text.len();
             }
             "x" | "c" if ctrl => {
-                if range.is_empty() {
+                if range.is_empty() || input.field == Some(Field::SubscriptionUrl) {
                     return;
                 }
                 cx.write_to_clipboard(ClipboardItem::new_string(text[range].to_owned()));
@@ -273,7 +297,7 @@ impl Atlas {
     pub fn text_field(&self, field: Field, hint: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let active = self.input.field == Some(field) && self.field_focused;
         let search = matches!(field, Field::Server | Field::Match);
-        let value = self.contents(field).to_owned();
+        let value = display_text(field, self.contents(field));
         let hint = hint.to_owned();
         let layout = if active {
             self.input.layout.clone()
@@ -285,6 +309,8 @@ impl Atlas {
         let entity = cx.entity();
         let focus = self.fields[field as usize].clone();
         let caption = match field {
+            Field::SubscriptionUrl => "Subscription URL",
+            Field::SubscriptionName => "Subscription name (optional)",
             Field::Name => "Rule name",
             Field::Group => "Group",
             _ => &hint,
@@ -384,7 +410,9 @@ impl Atlas {
         row()
             .id(("input", field as usize))
             .track_focus(&self.fields[field as usize])
-            .role(if search {
+            .role(if field == Field::SubscriptionUrl {
+                Role::PasswordInput
+            } else if search {
                 Role::SearchInput
             } else {
                 Role::TextInput
@@ -428,6 +456,9 @@ impl Atlas {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if this.page == Page::AddSubscription {
+                        this.settings.add.name_focus = field == Field::SubscriptionName;
+                    }
                     if matches!(field, Field::Name | Field::Group) {
                         this.draft.section_focus = field == Field::Group;
                     }
@@ -501,7 +532,7 @@ impl EntityInputHandler for Atlas {
         let text = self.contents(self.input.field?);
         let r = bytes(text, range);
         *actual = Some(units(text, r.clone()));
-        Some(text[r].to_owned())
+        Some(display_text(self.input.field?, &text[r]))
     }
     fn selected_text_range(
         &mut self,
@@ -594,6 +625,20 @@ impl EntityInputHandler for Atlas {
 #[cfg(test)]
 mod tests {
     use super::{Selection, bytes, step, units};
+
+    #[test]
+    fn subscription_link_mask_preserves_selection_offsets() {
+        let link = "https://例.net/π🔑?key=secret";
+        let masked = super::display_text(super::Field::SubscriptionUrl, link);
+        assert!(!masked.contains("secret"));
+        assert_eq!(link.len(), masked.len());
+        for (i, _) in link.char_indices() {
+            assert_eq!(
+                link[..i].encode_utf16().count(),
+                masked[..i].encode_utf16().count()
+            );
+        }
+    }
 
     #[test]
     fn reverse_selection_and_middle_insertion() {

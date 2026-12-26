@@ -20,6 +20,15 @@ struct Rule: Decodable {
     var target: Target { Target(Group: Group, Name: Server) }
 }
 
+// Snapshots carry display fields only.
+struct Subscription: Decodable {
+    let Name, Updated, Usage, Expires, Warning: String
+    let Servers: Int
+    let Failed, Limited: Bool
+    let Fraction: Double
+    var serverCount: String { Servers == 1 ? "1 server" : "\(Servers) servers" }
+}
+
 struct Snapshot: Decodable {
     let Default: String
     let Status, Icon, Note, Problem, Revision: String
@@ -27,6 +36,7 @@ struct Snapshot: Decodable {
     let Current: Target
     let Rules: [Rule]
     let Servers: [Server]
+    let Subscriptions: [Subscription]
     let Addresses: [String: String]
     func find(_ id: Target) -> Server? { Servers.first { $0.target == id } }
 }
@@ -36,8 +46,15 @@ struct Program: Decodable {
 }
 
 enum Page {
-    case home, servers, add, editor, match, route, delete, settings, files, mode, domains
+    case home, servers, add, editor, match, route, delete, settings, files, domains
     case group, groupRoute, confirmGroup, ungroup
+    case subs, subAdd, subRemove
+}
+
+enum SubscriptionWork: Equatable {
+    case idle
+    case one(String)
+    case all
 }
 
 struct RuleSection: Identifiable {
@@ -72,6 +89,11 @@ final class PanelModel: ObservableObject {
     @Published var collapsed = Set<String>()
     @Published var destination: Target?
     @Published var direct = false
+    @Published var subURL = ""
+    @Published var subName = ""
+    @Published var subTarget = ""
+    @Published var subWork = SubscriptionWork.idle
+    @Published var notice = ""
     var originalKey = ""
     var originalSection = ""
     var editing: Rule?
@@ -116,6 +138,8 @@ final class PanelModel: ObservableObject {
         } else if !["catalog", "apps", "commands", "resources", "validate"].contains(action) {
             pending = false
             checkingUpdate = false
+            subWork = .idle
+            if action == "subUpdate" || action == "subUpdateAll" { refresh() }
         }
     }
 
@@ -143,6 +167,11 @@ final class PanelModel: ObservableObject {
         scope = "All"
         preview = nil
         error = ""
+        notice = ""
+        if page == .subAdd {
+            subURL = ""
+            subName = ""
+        }
         page = next
         if next == .add || next == .match { loadCategory() }
     }
@@ -153,7 +182,8 @@ final class PanelModel: ObservableObject {
         case .route, .delete, .domains, .match: show(.editor)
         case .groupRoute, .ungroup: show(.group)
         case .confirmGroup: show(.groupRoute)
-        case .mode, .files: show(.settings)
+        case .files, .subs: show(.settings)
+        case .subAdd, .subRemove: show(.subs)
         default: show(.home)
         }
     }
@@ -210,17 +240,23 @@ final class PanelModel: ObservableObject {
         }
     }
 
-    func change(_ action: String, _ args: [String: Any] = [:], to next: Page? = nil) {
+    func change(_ action: String, _ args: [String: Any] = [:], to next: Page? = nil,
+                success: String = "") {
         guard !pending else { return }
         pending = true
         error = ""
+        notice = ""
         let token = generation
         request(action, args) { (_: String?) in
             self.pending = false
+            self.subWork = .idle
             if action == "save", let group = args["Section"] as? String {
                 self.collapsed.remove(group.trimmingCharacters(in: .whitespacesAndNewlines))
             }
-            if let next, self.generation == token { self.show(next) }
+            if self.generation == token {
+                if let next { self.show(next) }
+                self.notice = success
+            }
             self.refresh()
         }
     }
@@ -274,6 +310,33 @@ final class PanelModel: ObservableObject {
             self.pending = false
             self.update = latest
         }
+    }
+
+    func addSubscription() {
+        guard !pending else { return }
+        let url = subURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = subName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let link = URL(string: url), link.scheme?.lowercased() == "https",
+              link.host?.isEmpty == false else {
+            error = "Enter a valid HTTPS link."
+            return
+        }
+        change("subAdd", ["Value": url, "Name": name], to: .subs, success: "Subscription added")
+    }
+
+    func updateSubscription(_ name: String? = nil) {
+        guard !pending else { return }
+        if let name {
+            subWork = .one(name)
+            change("subUpdate", ["Name": name], success: name + " updated")
+        } else {
+            subWork = .all
+            change("subUpdateAll", success: "Subscriptions updated")
+        }
+    }
+
+    func removeSubscription(_ name: String) {
+        change("subRemove", ["Name": name], to: .subs, success: name + " removed")
     }
 }
 
@@ -355,6 +418,7 @@ private final class Controller: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        if model.page == .subAdd { model.show(.home) }
         window.orderOut(nil)
         idle?.invalidate()
         idle = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in

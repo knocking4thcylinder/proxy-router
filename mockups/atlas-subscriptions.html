@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Atlas subscription prototypes</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font: 14px var(--font-sans, system-ui); color: var(--foreground, #444451) }
+main { margin: auto; max-width: 760px; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(308px,100%),1fr)); gap: 20px }
+section { width: 100%; max-width: 340px; min-width: 0; margin: auto }
+main:not(.compare) h2, main:not(.compare) section + section { display: none }
+main:not(.compare) { display: flex; flex-direction: column; gap: 12px }
+h2 { margin: 0 0 10px 2px; font-size: 14px; font-weight: 600 }
+h2 span { color: var(--muted-foreground, #787884); margin-right: 7px }
+aside { grid-column: 1/-1; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 12px; color: var(--muted-foreground, #646473) }
+aside button { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap }
+article {
+  --ink: #f4f4fa; --dim: #acacbc; --accent: #b7b2ff; --danger: #ff939e; --line: #ffffff19;
+  color-scheme: dark; font: 14px system-ui; color: var(--ink); background: #1c1d23;
+  padding: 12px; border: 1px solid #ffffff1a; border-radius: 18px; box-shadow: 0 4px 10px #0002;
+  height: 504px; display: flex; flex-direction: column; container-type: inline-size;
+}
+header, footer, button, .row, .tabs, .metadata, .search { display: flex; align-items: center; gap: 8px }
+header, footer { flex: none }
+header { margin-bottom: 6px; justify-content: space-between }
+header button:first-child { font-size: 18px; font-weight: 650; letter-spacing: -.4px; padding-left: 2px; gap: 6px }
+header button:first-child svg { width: 21px; height: 21px }
+button, input { font: inherit; background: none; color: inherit; border: 0; min-width: 0; padding: 0 }
+button { cursor: pointer; justify-content: center; min-height: 36px; border-radius: 9px; padding: 0 7px }
+button:disabled { cursor: default; opacity: .48 }
+article button:hover:enabled { background: #ffffff0d }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ring, #aca5ff); outline-offset: -2px }
+article :focus-visible { outline-color: var(--accent) }
+svg { flex: none; width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.fill { flex: 1; min-width: 0; text-align: left; justify-content: flex-start }
+.clip { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #494954 transparent }
+small, .muted, p { font-size: 12px; color: var(--dim) }
+p { line-height: 1.55; margin: 5px 0 }
+strong { font-weight: 600 }
+.action { color: var(--accent); font-size: 13px; font-weight: 550; gap: 5px }
+.icon { width: 34px; flex: none; color: var(--dim); padding: 0 }
+.icon:hover:enabled { color: var(--ink) }
+.danger, .trash:hover:enabled { color: var(--danger) }
+.positive { color: #97deca }
+footer { border-top: 1px solid var(--line); padding-top: 11px; justify-content: space-between }
+.primary { flex: 1; min-height: 40px; background: #aba5ff; font-weight: 600; color: #1c1a30; font-size: 14px }
+.primary:hover:enabled { background: #c1bdff }
+.primary:focus-visible { outline-color: #242046; outline-offset: -4px }
+.secondary { height: 40px; padding-inline: 16px; background: #ffffff0b }
+.remove { background: var(--danger); color: #321319 }
+.remove:hover:enabled { background: #ffb0b7 }
+.provider { display: flex; flex-direction: column; justify-content: center; min-height: 124px; gap: 13px; padding: 12px 6px }
+.provider + .provider { border-top: 1px solid var(--line) }
+.provider .row { gap: 3px }
+.provider strong { font-size: 15px; margin-bottom: 3px }
+.mark { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 11px; margin-right: 8px; color: var(--tint); background: color-mix(in srgb, currentColor 13%, transparent) }
+.mark svg { width: 24px; height: 24px }
+.metadata { font-size: 12px; color: var(--dim); justify-content: space-between }
+.track { height: 4px; background: #ffffff14; border-radius: 5px; margin-top: 8px; overflow: hidden }
+.track span { display: block; height: 100%; border-radius: 5px; background: var(--tint) }
+.search, input[type=text], input[type=password] { width: 100%; background: #14151b; height: 37px; border: 1px solid var(--line); border-radius: 9px; padding: 0 10px }
+.search { color: var(--dim); margin: 2px 0 9px; flex: none }
+.search input { flex: 1; color: var(--ink); outline: none }
+.search:focus-within { border-color: var(--accent) }
+input::placeholder { color: #9898a9 }
+.tabs { gap: 4px; margin-bottom: 6px }
+.tabs button { flex: 1; min-height: 30px; color: var(--dim); font-size: 12px; border-radius: 8px }
+.tabs [aria-pressed=true], button.selected { background: #353351; color: var(--ink) }
+.group { border-top: 1px solid var(--line); padding: 3px 0; gap: 0 }
+.group .fill { padding-left: 2px; font-size: 13px; font-weight: 600; gap: 6px }
+.group small { font-weight: 400 }
+.group .fill svg { color: var(--dim); width: 15px }
+.group [aria-expanded=true] svg { transform: rotate(90deg) }
+.server { gap: 2px; margin-bottom: 2px }
+.server button { min-height: 39px }
+.server .fill { gap: 10px; padding-inline: 10px; font-size: 13px }
+.server small { font-variant-numeric: tabular-nums }
+.server .selected svg, .saved svg { color: var(--accent) }
+.saved svg { fill: currentColor }
+.flag { width: 17px; height: 17px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px #ffffff18 }
+.de { background: linear-gradient(#151515 33%,#ec3636 33% 67%,#ffce42 67%) }
+.nl { background: linear-gradient(#c33242 33%,white 33% 67%,#3159ad 67%) }
+.se, .fi { background: linear-gradient(90deg, transparent 31%,var(--cross) 31% 46%,transparent 46%),linear-gradient(var(--base) 42%,var(--cross) 42% 58%,var(--base) 58%); --base:#006ba8; --cross:#ffdb46 }
+.fi { --base:white; --cross:#24569f }
+.jp { background: radial-gradient(circle,#c82649 36%,white 37%) }
+.fr { background: linear-gradient(90deg,#194496 33%,white 33% 67%,#ec3636 67%) }
+.it { background: linear-gradient(90deg,#26996a 33%,white 33% 67%,#de3841 67%) }
+.settings { height: 533px }
+.settings header button { flex: 1; justify-content: flex-start; gap: 14px; padding-left: 7px; font-size: 18px; min-height: 32px }
+.settings header button svg { width: 18px; height: 18px }
+.setting { width: 100%; min-height: 43px; padding: 0 8px; text-align: left; justify-content: flex-start }
+.setting svg { color: var(--dim) }
+.setting .chevron { width: 14px; height: 14px }
+.setting .detail { white-space: nowrap; font-size: 12px; color: var(--dim) }
+.setting .detail em { font-style: normal; color: var(--danger) }
+.setting small { display: block; font-size: 11px; margin-top: 3px }
+.setting.tall { min-height: 54px }
+.settings hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line) }
+.settings footer { padding-top: 5px }
+.settings .caption { display: flex; align-items: center; padding: 0 8px; height: 32px; color: var(--dim); font-size: 12px }
+.switch { width: 32px; height: 19px; padding: 2px; background: #50515c; border-radius: 12px }
+.switch::before { content: ''; display: block; width: 15px; height: 15px; background: white; border-radius: 50% }
+[aria-checked=true] .switch { background: #aba5ff }
+[aria-checked=true] .switch::before { margin-left: auto }
+@container (max-width: 264px) {
+  .setting { gap: 5px; padding-inline: 3px; font-size: 13px }
+  .setting .detail { font-size: 11px }
+}
+.content { padding: 12px 6px; overflow-wrap: anywhere }
+.content p { font-size: 13px; margin: 12px 0 }
+.content h3 { margin: 16px 0 6px; font-size: 18px; letter-spacing: -.3px }
+.content .row { margin-bottom: 18px }
+.content .mark { width: 46px; height: 46px }
+.content .mark svg { width: 30px; height: 30px }
+label.field { display: block; font-size: 13px; margin: 0 0 17px }
+.field input { margin-top: 7px; font-size: 14px }
+.wide { width: 100%; min-height: 44px; justify-content: flex-start }
+.center { text-align: center; margin: auto; padding: 28px 8px }
+.center svg { width: 28px; height: 28px; color: var(--accent) }
+.notice { padding: 6px; max-height: 68px; overflow: auto; font-size: 12px; overflow-wrap: anywhere }
+.notice:empty { display: none }
+.spinning svg { animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .spinning svg { animation: none } }
+@container (max-width: 288px) {
+  header button:first-child { font-size: 16px; gap: 2px }
+  .action { font-size: 12px; padding-inline: 3px }
+  .provider { padding-inline: 1px }
+  .icon { width: 29px }
+  .mark { width: 30px; height: 30px; margin-right: 4px }
+  .metadata { font-size: 11px }
+}
+</style>
+</head>
+<body>
+<main>
+  <section><h2><span>A</span>In Settings</h2><article id="manager" aria-label="Atlas settings"></article></section>
+  <section><h2><span>B</span>In the server picker</h2><article id="picker" aria-label="Server picker"></article></section>
+  <aside>Sample data only <button id="reset">Reset demo</button></aside>
+</main>
+<script>
+// Keep the original side-by-side exploration available at ?compare.
+const compare = new URLSearchParams(location.search).has('compare')
+document.querySelector('main').classList.toggle('compare',compare)
+const paths = {
+  globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
+  power: 'M12 2v10M6.5 5a9 9 0 1 0 11 0',
+  folder: 'M3 5h7l3 3h8v11H3Z',
+  flask: 'M9 3h6m-5 0v7L5 19q-1 2 2 2h10q3 0 2-2l-5-9V3',
+  swap: 'M3 8h17l-4-4M21 16H4l4 4',
+  copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
+  quit: 'M10 4H4v16h6M10 12h11m-5-5 5 5-5 5',
+  layers: 'M12 3 2 8l10 5 10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+  back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', plus: 'M5 12h14M12 5v14',
+  refresh: 'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
+  trash: 'M3 6h18M9 6V3h6v3m-10 0 1 14q0 1 2 1h8q2 0 2-1l1-14M10 10v7m4-7v7',
+  search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
+  check: 'M4 12l5 5L20 6', star: 'M12 2l3 6.4 7 1-5 5 1.2 7L12 18l-6.2 3.4L7 14.4l-5-5 7-1Z',
+  more: 'M5 12h.1m6.9 0h.1m6.9 0h.1', direct: 'M4 12h16m-6-6 6 6-6 6',
+  mountain: 'M2 19 10 5l4 7 2-4 6 11ZM7 11l3 2 2-4M10 19l4-7',
+  waves: 'M2 8q5-5 10-1t10-1M2 13q5-5 10-1t10-1M2 18q5-5 10-1t10-1',
+  orbit: 'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM4 13c-8 12 23-5 16-6',
+  link: 'M9 15l6-6M7 11l-2 2a4.25 4.25 0 0 0 6 6l2-2m-2-10 2-2a4.25 4.25 0 0 1 6 6l-2 2',
+  alert: 'M12 8v5m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z'
+}
+const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[key]}" stroke-width="${key === 'more' ? 3.5 : 1.8}"/></svg>`
+const escapeHTML = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const button = (action, body, style='', label='', attrs='') =>
+  `<button type="button" class="${style}" data-action="${action}" ${label ? `aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}"` : ''} ${attrs}>${body}</button>`
+const mark = sub => `<span class="mark" style="--tint:${sub.tint}">${icon(sub.symbol)}</span>`
+const count = sub => `${sub.nodes.length} server${sub.nodes.length === 1 ? '' : 's'}`
+const samples = [
+  { id: 1, name: 'Alpine', symbol: 'mountain', tint: '#b7b2ff', age: '12 min ago', used: 42, limit: 100, expires: 'Jan 18',
+    nodes: [['Frankfurt','de',21], ['Amsterdam','nl',28], ['Stockholm','se',42]] },
+  { id: 2, name: 'Tidal', symbol: 'waves', tint: '#89d8ce', age: '3 hours ago', used: 154, limit: 200, expires: 'Feb 6',
+    nodes: [['Paris','fr',33], ['Milan','it',47]] },
+  { id: 3, name: 'Orbit', symbol: 'orbit', tint: '#f1bb81', age: 'Yesterday', failed: true, used: 8, limit: 50, expires: 'Jan 31',
+    nodes: [['Tokyo','jp',156], ['Helsinki','fi',38]] }
+]
+function prototype(panel) {
+  const picker = panel.id === 'picker'
+  let subs, nextID, current, saved, recent, collapsed, page, target, scope, query, timer, busy, notice
+  let prefs
+  function reset() {
+    clearTimeout(timer)
+    subs = structuredClone(samples)
+    nextID = 4
+    current = '1-0'
+    saved = new Set(['1-1','2-0'])
+    recent = ['1-0','1-1','2-0']
+    collapsed = new Set([2,3])
+    page = compare ? 'list' : 'parent'
+    prefs = { login:true, experimental:false, auto:false, tun:true, checked:false }
+    scope = 'All'
+    query = notice = ''
+    busy = null
+    render()
+  }
+  function header(title, extra='') {
+    return `<header>${button('back',icon('back')+title,'','Back from '+title)}${extra}</header>`
+  }
+  const add = () => button('add',icon('plus')+'Add subscription',picker ? 'action' : 'primary')
+  const updateAll = () => subs.length ? button('update-all',icon('refresh')+(busy === 'all' ? 'Updating…' : 'Update all'),'action '+(busy === 'all' ? 'spinning' : '')) : ''
+  const updating = sub => busy === 'all' || busy === sub.id
+  function refresh(sub) {
+    return button('update:'+sub.id,icon('refresh'),'icon '+(updating(sub) ? 'spinning' : ''),'Update '+sub.name)
+  }
+  function status(sub) {
+    if (updating(sub)) return 'Updating…'
+    if (sub.failed) return '<span class="danger">Update failed</span>'
+    return sub.age === 'Just now' ? '<span class="positive">Just now</span>' : sub.age
+  }
+  function usage(sub) {
+    if (!sub.limit) return '<small>Usage unavailable</small>'
+    return `<div style="--tint:${sub.tint}">
+      <div class="metadata"><span>${sub.used} of ${sub.limit} GB used</span><span>Expires ${sub.expires}</span></div>
+      <div class="track"><span style="width:${100*sub.used/sub.limit}%"></span></div>
+    </div>`
+  }
+  function summary(sub) {
+    return `${mark(sub)}<div class="fill"><strong class="clip" title="${escapeHTML(sub.name)}">${escapeHTML(sub.name)}</strong>
+      <small>${count(sub)} · ${status(sub)}</small></div>`
+  }
+  function manager() {
+    return subs.map(sub => `<div class="provider"><div class="row">${summary(sub)}
+      ${refresh(sub)}${button('remove:'+sub.id,icon('trash'),'icon trash','Remove '+sub.name)}
+      </div>${usage(sub)}</div>`).join('')
+  }
+  function servers() {
+    const filter = query.trim().toLowerCase()
+    let html = scope === 'All' && !filter ? button('choose:direct',icon('direct')+'<span class="fill">Direct</span>'+(current === 'direct' ? icon('check') : '<small>Bypass the proxy</small>'),'wide '+(current === 'direct' ? 'selected' : '')) : ''
+    for (const sub of subs) {
+      const rows = sub.nodes.map(([city,code,latency],i) => {
+        const key = sub.id+'-'+i
+        if (!(city+' '+sub.name).toLowerCase().includes(filter) ||
+            scope === 'Saved' && !saved.has(key) || scope === 'Recent' && !recent.includes(key)) return ''
+        const label = `<span class="flag ${code}"></span><span class="fill clip">${city}</span>
+          <small>${latency} ms</small>${current === key ? icon('check') : ''}`
+        return `<div class="row server">
+          ${button('choose:'+key,label,'fill '+(current === key ? 'selected' : ''),'',`aria-pressed="${current === key}"`)}
+          ${button('star:'+key,icon('star'),'icon '+(saved.has(key) ? 'saved' : ''),(saved.has(key) ? 'Unsave ' : 'Save ')+city)}
+        </div>`
+      }).filter(Boolean)
+      if (!rows.length) continue
+      const open = !collapsed.has(sub.id)
+      const name = `${icon('next')}<span class="clip">${escapeHTML(sub.name)}</span><small>${rows.length}</small>`
+      html += `<div class="row group">
+        ${button('toggle:'+sub.id,name,'fill','',`aria-expanded="${open}"`)}
+        ${sub.failed && !updating(sub) ? '<small class="danger">Update failed</small>' : ''}
+        ${refresh(sub)}${button('more:'+sub.id,icon('more'),'icon','Manage '+sub.name)}
+      </div>${open ? rows.join('') : ''}`
+    }
+    return html || '<p class="center">No matching servers</p>'
+  }
+  function list() {
+    const empty = `<div class="center">${icon('link')}<h3>No subscriptions</h3><p>Add a subscription to load servers.</p></div>`
+    const tools = picker && subs.length ? `
+      <label class="search">${icon('search')}<input type="search" value="${escapeHTML(query)}" aria-label="Search servers" placeholder="Search servers or subscriptions"></label>
+      <div class="tabs">${['All','Saved','Recent'].map(tab => button('tab:'+tab,tab,'','',`aria-pressed="${tab === scope}"`)).join('')}</div>` : ''
+    return `${header(picker ? 'Default route' : 'Subscriptions',picker ? '' : updateAll())}${tools}
+      <div class="scroll">${subs.length ? (picker ? servers() : manager()) : empty}</div>
+      <footer>${add()}${picker ? updateAll() : ''}</footer>`
+  }
+  function addForm() {
+    return `${header('Add subscription')}
+      <form class="scroll content" autocomplete="off" id="${panel.id}-add">
+        <label class="field">Subscription URL
+          <input name="url" type="password" placeholder="https://…" autocomplete="off" required>
+        </label>
+        <label class="field">Name <small>(optional)</small>
+          <input name="label" type="text" placeholder="Use provider name" maxlength="60">
+        </label>
+        <p>Use a sample link for this demo. Nothing is fetched or saved.</p>
+        ${button('sample',icon('link')+'Use sample link','action')}
+        <p class="danger" role="alert"></p>
+      </form>
+      <footer>${button('back','Cancel','secondary')}<button class="primary" form="${panel.id}-add">Add subscription</button></footer>`
+  }
+  function details() {
+    return `${header('Subscription')}<div class="scroll content">
+      <div class="row">${summary(target)}</div>${usage(target)}
+      ${target.failed ? '<p class="danger">The provider did not respond. Cached servers are still available.</p>' : ''}
+      ${button('update:'+target.id,icon('refresh')+'Update now','wide action')}
+      ${button('remove:'+target.id,icon('trash')+'Remove subscription','wide danger')}
+    </div>`
+  }
+  function confirmRemoval() {
+    const active = current.startsWith(target.id+'-')
+    const city = active ? target.nodes[Number(current.split('-')[1])][0] : ''
+    return `${header('Remove subscription')}<div class="scroll content">
+      ${mark(target)}<h3>Remove ${escapeHTML(target.name)}?</h3>
+      <p>This removes ${count(target)} from Atlas. Your plan with the provider stays active.</p>
+      ${active ? `<p class="danger">${city} is your default route. You’ll need to choose another server.</p>` : ''}
+      ${target.id === 1 ? '<p>Rules for GitHub and Telegram will be blocked until you choose new destinations.</p>' : ''}
+      </div><footer>${button('back','Cancel','secondary')}${button('confirm','Remove subscription','primary remove')}</footer>`
+  }
+  function setting(action, symbol, title, detail='', end='next') {
+    const suffix = end === 'next' ? icon(end).replace('<svg ', '<svg class="chevron" ') : icon(end)
+    return button(action,(symbol ? icon(symbol) : '')+'<span class="fill">'+title+'</span><span class="detail">'+detail+'</span>'+suffix,'setting')
+  }
+  function toggle(key, symbol, title, hint='') {
+    const body = icon(symbol)+'<span class="fill">'+title+(hint ? '<small>'+hint+'</small>' : '')+'</span><span class="switch"></span>'
+    return button('toggle-pref:'+key,body,'setting'+(hint ? ' tall' : ''),title,`role="switch" aria-checked="${prefs[key]}"`)
+  }
+  function settings() {
+    const failed = subs.filter(sub => sub.failed).length
+    const detail = (subs.length || 'Add') + (failed ? ` · <em>${failed} failed</em>` : '')
+    return `${header('Settings')}
+      <div class="scroll">
+        ${toggle('tun','globe','All traffic',prefs.tun ? 'Use the tunnel for all apps' : 'Proxy only · App rules paused')}
+        ${setting('list','layers','Subscriptions',detail)}
+        <hr>
+        ${toggle('login','power','Start tray at login')}
+        ${setting('files','folder','Files and logs')}
+        ${button('check',icon(prefs.checked ? 'check' : 'refresh')+(prefs.checked ? 'App is up to date' : 'Check for app updates'),'setting')}
+        <hr>
+        ${toggle('experimental','flask','Experimental')}
+        ${prefs.experimental ? toggle('auto','swap','Auto-switch','Switch if the server stalls.') : ''}
+        <div class="caption">Local proxies</div>
+        ${setting('demo','','HTTP','127.0.0.1:10809','copy')}
+        ${setting('demo','','SOCKS5','127.0.0.1:10808','copy')}
+      </div>
+      <footer>${button('demo',icon('quit')+'<span class="fill">Quit tray<small>Leaves the service running</small></span><span class="detail">Ctrl+Q</span>','setting')}</footer>`
+  }
+  function files() {
+    return header('Files and logs')+setting('demo','folder','Routing rules','Domain and IP')+
+      setting('demo','folder','Config file','config.yaml')+setting('demo','folder','Service log','proxy-router.log')+
+      setting('demo','folder','Config folder')
+  }
+  function home() {
+    const route = subs.flatMap(s => s.nodes.map(([city],i) => [s.id+'-'+i,city])).find(([key]) => key === current)
+    return `<div class="content"><h3>Proxy Router</h3>
+      ${picker ? setting('list','direct','Default route',current === 'direct' ? 'Direct' : route?.[1] || 'Choose server') :
+        setting('parent','layers','Settings')}
+    </div>`
+  }
+  function render(focus='',scroll=0) {
+    panel.classList.toggle('settings',page === 'parent' && !picker)
+    panel.innerHTML = ({list, add:addForm, more:details, remove:confirmRemoval, parent:picker ? home : settings, home, files})[page]() +
+      `<div class="notice positive" role="status">${escapeHTML(notice)}</div>`
+    if (busy) panel.querySelectorAll('button,input').forEach(el => el.disabled = true)
+    const body = panel.querySelector('.scroll')
+    if (body) body.scrollTop = scroll
+    if (focus) panel.querySelector(focus)?.focus()
+  }
+  function show(next) {
+    page = next
+    notice = ''
+    render(page === 'add' ? 'input' : 'button')
+  }
+  function back() {
+    if (busy) return
+    if (page === 'remove' && picker) return show('more')
+    if (page === 'parent') return show(picker ? 'list' : 'home')
+    if (page === 'home') return show('parent')
+    show(['list','files'].includes(page) ? 'parent' : 'list')
+  }
+  function update(id) {
+    const scroll = panel.querySelector('.scroll').scrollTop
+    busy = id
+    notice = id === 'all' ? 'Updating subscriptions…' : 'Updating '+target.name+'…'
+    render('',scroll)
+    timer = setTimeout(() => {
+      for (const sub of subs) {
+        if (!updating(sub)) continue
+        sub.failed = false
+        sub.age = 'Just now'
+      }
+      busy = null
+      notice = id === 'all' ? 'All subscriptions updated' : target.name+' updated'
+      render(page === 'more' ? '.action' : id === 'all' ? '[data-action="update-all"]' : `[data-action="update:${id}"]`,scroll)
+    },900)
+  }
+  panel.onkeydown = event => {
+    if (event.key === 'Escape' && !(event.target.type === 'search' && event.target.value)) back()
+  }
+  panel.oninput = event => {
+    if (event.target.type !== 'search') return
+    query = event.target.value
+    collapsed.clear()
+    panel.querySelector('.scroll').innerHTML = servers()
+    panel.querySelector('.notice').textContent = ''
+    notice = ''
+  }
+  panel.onsubmit = event => {
+    event.preventDefault()
+    const form = event.target
+    const fail = text => form.querySelector('[role=alert]').textContent = text
+    let url
+    try { url = new URL(form.elements.url.value.trim()) } catch { return fail('Enter a valid HTTPS link.') }
+    if (url.protocol !== 'https:') return fail('Use a link that starts with https://')
+    const name = form.elements.label.value.trim() || url.hostname
+    if (subs.some(s => s.name.toLowerCase() === name.toLowerCase())) return fail('That name is already in use. Choose another name.')
+    const sub = { id: nextID++, name, symbol:'link', tint:'#b7b2ff', age:'Just now', nodes:[['Milan','it',32],['Paris','fr',37]] }
+    subs.unshift(sub)
+    if (!current) current = sub.id+'-0'
+    scope = 'All'
+    query = ''
+    page = 'list'
+    notice = name+' added · '+count(sub)
+    render('[data-action="update:'+sub.id+'"]')
+  }
+  panel.onclick = event => {
+    const control = event.target.closest('[data-action]')
+    if (!control || busy) return
+    const [action,arg] = control.dataset.action.split(':')
+    const id = Number(arg)
+    const scroll = panel.querySelector('.scroll')?.scrollTop || 0
+    const focus = `[data-action="${control.dataset.action}"]`
+    notice = ''
+    switch (action) {
+      case 'back': return back()
+      case 'parent': case 'files': case 'list': case 'add': return show(action)
+      case 'toggle-pref':
+        prefs[arg] = !prefs[arg]
+        if (!prefs.experimental) prefs.auto = false
+        return render(focus,scroll)
+      case 'check':
+        prefs.checked = true
+        return render(focus,scroll)
+      case 'demo':
+        notice = 'Preview only. No system changes made.'
+        return render(focus,scroll)
+      case 'sample': {
+        const form = panel.querySelector('form')
+        form.elements.url.value = 'https://relay.example/demo'
+        form.elements.label.value = 'Relay'+(nextID === 4 ? '' : ' '+(nextID-3))
+        form.querySelector('[role=alert]').textContent = ''
+        form.elements.label.focus()
+        return
+      }
+      case 'update-all': return update('all')
+      case 'more': case 'remove': case 'update':
+        target = subs.find(s => s.id === id)
+        return action === 'update' ? update(id) : show(action)
+      case 'confirm':
+        subs = subs.filter(s => s.id !== target.id)
+        if (current.startsWith(target.id+'-')) current = ''
+        notice = target.name+' removed'+(!current && subs.length ? ' · Choose a new default route' : '')
+        scope = 'All'
+        query = ''
+        page = 'list'
+        return render('button')
+      case 'toggle':
+        if (collapsed.has(id)) collapsed.delete(id)
+        else collapsed.add(id)
+        break
+      case 'tab':
+        scope = arg
+        collapsed.clear()
+        return render(focus)
+      case 'star':
+        if (saved.has(arg)) saved.delete(arg)
+        else saved.add(arg)
+        break
+      case 'choose':
+        current = arg
+        if (!recent.includes(arg)) recent.push(arg)
+        break
+    }
+    render(focus,scroll)
+  }
+  reset()
+  return reset
+}
+const demos = Array.from(document.querySelectorAll(compare ? 'article' : '#manager'),prototype)
+document.getElementById('reset').onclick = () => demos.forEach(reset => reset())
+</script>
+</body>
+</html>

@@ -28,6 +28,8 @@ pub fn icon(name: &str, width: f32, color: u32) -> Svg {
         "flask" => "M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3",
         "power" => "M12 2v10M6 5a9 9 0 1 0 12 0",
         "refresh" => "M21 10a9 9 0 1 0 0 5M21 4v6h-6",
+        "layers" => "M12 3 2 8l10 5 10-5ZM2 12l10 5 10-5M2 16l10 5 10-5",
+        "trash" => "M3 6h18M9 6V3h6v3m-10 0 1 14q0 1 2 1h8q2 0 2-1l1-14M10 10v7m4-7v7",
         "plus" => "M12 4v16M4 12h16",
         "down" => "M4 8l8 8 8-8",
         "back" => "M15 4l-8 8 8 8",
@@ -97,7 +99,8 @@ impl Atlas {
             Page::Editor if self.draft.original.is_empty() => Page::Add,
             Page::GroupRoute | Page::Ungroup => Page::Group,
             Page::ConfirmGroup => Page::GroupRoute,
-            Page::Mode | Page::Files | Page::Install => Page::Settings,
+            Page::Subscriptions | Page::Files | Page::Install => Page::Settings,
+            Page::AddSubscription | Page::RemoveSubscription => Page::Subscriptions,
             Page::Home => {
                 self.dismiss_when_idle(cx);
                 return;
@@ -171,6 +174,8 @@ impl Atlas {
                 }
             } else if matches!(self.page, Page::Add | Page::Match) {
                 self.submit_match(cx)
+            } else if self.page == Page::AddSubscription {
+                self.submit_subscription(cx)
             }
             return;
         }
@@ -199,6 +204,34 @@ impl Atlas {
                             .font_weight(FontWeight::BOLD)
                             .child(title)
                             .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                    )
+                    .when(
+                        self.page == Page::Subscriptions && !self.state.subscriptions.is_empty(),
+                        |d| {
+                            let ready = !self.pending && !self.state.busy;
+                            d.child(
+                                button("update-all")
+                                    .h(px(32.))
+                                    .gap(px(5.))
+                                    .text_size(px(12.))
+                                    .text_color(rgb(RELAY))
+                                    .child(icon("refresh", 15., RELAY))
+                                    .child(if self.pending {
+                                        "Updating…"
+                                    } else {
+                                        "Update all"
+                                    })
+                                    .when_else(
+                                        ready,
+                                        |d| {
+                                            d.on_click(cx.listener(|this, _, _, cx| {
+                                                this.action(json!({"Action":"subUpdateAll"}), cx)
+                                            }))
+                                        },
+                                        |d| d.tab_stop(false).opacity(0.55),
+                                    ),
+                            )
+                        },
                     )
                     .when(
                         self.page == Page::Editor

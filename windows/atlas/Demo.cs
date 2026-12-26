@@ -28,6 +28,12 @@ internal sealed class Demo
     public object? Run(Request q)
     {
         var rules = state.Rules;
+        void Refresh(Func<Subscription, bool> match)
+        {
+            for (int i = 0; i < state.Subscriptions.Length; ++i)
+                if (match(state.Subscriptions[i]))
+                    state.Subscriptions[i] = state.Subscriptions[i] with { Updated = "Just now", Failed = false };
+        }
         switch (q.Action)
         {
             case "state":
@@ -74,6 +80,28 @@ internal sealed class Demo
                 state.Servers[index] = state.Servers[index] with { Saved = q.Enabled };
                 break;
             case "ping": break;
+            case "subAdd":
+                var name = string.IsNullOrEmpty(q.Name) ? new Uri(q.Value).Host : q.Name;
+                if (state.Subscriptions.Any(s => string.Equals(name, s.Name, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("Choose another subscription name.");
+                state.Subscriptions = [.. state.Subscriptions, new(name, 1, "just now")];
+                var server = new Server(name, "Paris", "Paris", "France", "", Flag: "🇫🇷");
+                state.Servers = [.. state.Servers, server];
+                if (state.Current.Name == "") state.Current = server.Id;
+                break;
+            case "subUpdate":
+                Refresh(sub => sub.Name == q.Name);
+                break;
+            case "subUpdateAll":
+                Refresh(_ => true);
+                break;
+            case "subRemove":
+                state.Subscriptions = state.Subscriptions.Where(sub => sub.Name != q.Name).ToArray();
+                state.Servers = state.Servers.Where(s => s.Group != q.Name).ToArray();
+                if (state.Current.Group == q.Name) { state.Current = new("", ""); state.Auto = false; }
+                for (int i = 0; i < rules.Count; ++i)
+                    if (rules[i].Group == q.Name) rules[i] = rules[i] with { Blocked = true };
+                break;
             default: throw new InvalidOperationException("Open the live panel for this action.");
         }
         return null;

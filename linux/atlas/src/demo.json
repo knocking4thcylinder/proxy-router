@@ -8,6 +8,18 @@
     "Group": "Europe",
     "Name": "Frankfurt"
   },
+  "Subscriptions": [
+    {
+      "Name": "Europe",
+      "Servers": 3,
+      "Updated": "12m ago",
+      "Usage": "42.0 GiB of 100.0 GiB",
+      "Limited": true,
+      "Fraction": 0.42,
+      "Expires": "Jan 18, 2027",
+      "Warning": "This removes your default server. 2 app rules will be blocked until reassigned."
+    }
+  ],
   "Servers": [
     {
       "Group": "Europe",

@@ -21,19 +21,6 @@ internal sealed partial class AtlasWindow
     {
         var body = Sheet("Settings", Home);
         settingsPage = true;
-        var traffic = Option("\uE774", "Traffic mode", data.Tun ? "All traffic" : "Proxy only", () =>
-        {
-            var modes = Sheet("Traffic mode", Settings);
-            foreach (bool tun in new[] { true, false })
-            {
-                modes.Children.Add(Row(tun == data.Tun ? "\uE73E" : "\uE774", tun ? "All traffic" : "Proxy only", "",
-                    () => { if (data.Tun == tun) Settings(); else Change(new("mode", Enabled: tun), Settings, "Switching mode…"); }, tun == data.Tun));
-                modes.Children.Add(Hint(tun ? "Route traffic through Wintun. Rules override the default route. Requires administrator approval and wintun.dll."
-                    : "Only apps configured to use the local proxy are routed. App rules pause."));
-            }
-        });
-        traffic.IsEnabled = router.Preview || !data.Connected || router.OwnsWorker;
-        body.Children.Add(traffic);
         void ToggleSetting(string glyph, string label, bool value, bool enabled, Action<bool> change, string? hint = null)
         {
             var toggle = new ToggleSwitch { IsOn = value, IsEnabled = enabled, OnContent = null, OffContent = null,
@@ -56,6 +43,10 @@ internal sealed partial class AtlasWindow
             row.MinHeight = 43;
             body.Children.Add(row);
         }
+        ToggleSetting("\uE774", "All traffic", data.Tun, router.Preview || !data.Connected || router.OwnsWorker,
+            value => Change(new("mode", Enabled: value), Settings, "Switching mode…"),
+            data.Tun ? "Use the tunnel for all apps" : "Proxy only · App rules paused");
+        body.Children.Add(SubscriptionsRow());
         body.Children.Add(Divider());
         if (!router.Preview)
         {
@@ -72,8 +63,9 @@ internal sealed partial class AtlasWindow
                 body.Children.Add(Option("\uE896", "Install update", latest, () =>
                     Confirm("Install update?",  $"Install {latest}? The tray will reopen when routing is disconnected.",
                         "Install update", () => Change(new("update"), Settings, "Installing update…"), Settings)));
-            else body.Children.Add(Option("\uE72C", latest == null ? "Check for updates" : "Up to date", "", () =>
-                Perform(async () => { var token = generation; latest = await router.Read<string>(new("check")); if (StillHere(token)) Settings(); }, "Checking for updates…")));
+            else body.Children.Add(Row("", latest == null ? "Check for app updates" : "App is up to date", "", () =>
+                    Perform(async () => { var token = generation; latest = await router.Read<string>(new("check")); if (StillHere(token)) Settings(); }, "Checking for app updates…"),
+                icon: Symbol(latest == null ? "\uE72C" : "\uE73E", 15, latest == null ? Muted : Relay)));
         }
         else body.Children.Add(Hint("Demo · Changes last until the window closes."));
         body.Children.Add(Divider());

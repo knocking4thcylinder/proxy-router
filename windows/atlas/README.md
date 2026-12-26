@@ -19,13 +19,14 @@ and **Quit Proxy Router**. Escape goes back or hides the panel. Choose **Setting
 or press **Ctrl+Q** with the panel focused to exit the tray and stop any
 routing worker it started.
 
-Add a server with the CLI first. Use **Default route** to search, save and
+Open **Settings → Subscriptions** to add an HTTPS link, refresh one or
+all subscriptions, or remove a provider. Use **Default route** to search, save and
 test servers. **Add rule** accepts services, domains, apps, commands,
 addresses and subnets. Select a destination before saving. Group actions
 show the affected rules before you apply changes.
 
-**Proxy only** serves the configured HTTP and SOCKS listeners. **All
-traffic** requires the matching Wintun DLL beside `proxy-router.exe` or
+With **Settings → All traffic** off, the configured HTTP and SOCKS listeners
+serve apps in proxy-only mode. Turning on **All traffic** requires the matching Wintun DLL beside `proxy-router.exe` or
 in System32, and Windows administrator approval for the routing worker.
 The DLL is installed separately. Rules for individual apps use executable
 names, and discovered CLI commands use absolute paths.

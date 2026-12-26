@@ -127,18 +127,22 @@ internal sealed partial class AtlasWindow
 
     private static Grid OptionContent(UIElement icon, string title, string detail)
     {
-        var label = Text(title);
         var value = Text(detail, 12, Muted);
         value.MaxWidth = 158;
+        return OptionContent(icon, title, Horizontal(8, value, Symbol("\uE76C", 11)));
+    }
+
+    private static Grid OptionContent(UIElement icon, string title, FrameworkElement side)
+    {
         var grid = new Grid { ColumnSpacing = 8 };
         grid.ColumnDefinitions.Add(new() { Width = new(19) });
         grid.ColumnDefinitions.Add(new());
         grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var side = Horizontal(8, value, Symbol("\uE76C", 11));
+        var label = Text(title);
         Grid.SetColumn(label, 1);
-        Grid.SetColumn(side, 2);
         grid.Children.Add(icon);
         grid.Children.Add(label);
+        Grid.SetColumn(side, 2);
         grid.Children.Add(side);
         return grid;
     }

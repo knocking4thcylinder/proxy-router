@@ -257,7 +257,8 @@ func (p *panel) serveGPUI(w io.Writer, requests <-chan []byte, last []byte) erro
 				return err
 			}
 			switch q.Action {
-			case "power", "mode", "select", "default", "favorite", "ping", "fastest",
+			case "subAdd", "subUpdate", "subUpdateAll", "subRemove",
+				"power", "mode", "select", "default", "favorite", "ping", "fastest",
 				"catalog", "apps", "commands", "validate", "save", "delete", "section", "sectionTarget",
 				"login", "experimental", "auto", "folder", "config", "log", "rules", "restart", "check", "update", "quitTray":
 				value, err := p.atlasAction(q)

@@ -211,7 +211,14 @@ internal sealed partial class AtlasWindow : Window
     private void Change(Request q, Action done, string status = "Saving…") => Perform(async () =>
     {
         var token = generation;
-        await router.Change(q, data);
+        try { await router.Change(q, data); }
+        catch (InvalidOperationException ex) when (q.Action is "subUpdate" or "subUpdateAll")
+        {
+            // Even partial refreshes save new servers and per-provider failure flags.
+            data = await router.Refresh();
+            if (StillHere(token)) { Subscriptions(); Message(ex.Message, true); }
+            return;
+        }
         if (closed) return;
         // Closing Atlas also stops its routing worker and releases the WFP filters.
         if (router.RestartRequired && !router.OwnsWorker) { Close(); return; }

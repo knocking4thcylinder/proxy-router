@@ -53,28 +53,8 @@ func subAddCmd() *cobra.Command {
 				}
 				sub.Headers[strings.TrimSpace(k)] = strings.TrimSpace(v)
 			}
-			if err := e.updateSubscription(cmd.Context(), sub); err != nil {
-				return err
-			}
-			sub.Name = name
-			if sub.Name == "" {
-				sub.Name = defaultSubName(sub, e.state)
-			}
-			if e.state.Subscription(sub.Name) != nil {
-				return fmt.Errorf("a subscription named %q already exists; pass --name", sub.Name)
-			}
-			e.state.Subscriptions = append(e.state.Subscriptions, sub)
-			selected := false
-			if _, ok := e.state.Current(); !ok {
-				for _, entry := range e.state.Entries() {
-					if entry.Group == sub.Name {
-						e.state.Select(entry)
-						selected = true
-						break
-					}
-				}
-			}
-			if err := e.state.Save(); err != nil {
+			selected, err := e.addSubscription(cmd.Context(), sub, name)
+			if err != nil {
 				return err
 			}
 			fmt.Printf("added subscription %q with %d servers\n", sub.Name, len(sub.Servers))
@@ -91,6 +71,67 @@ func subAddCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&hwid, "hwid", false, "send a device ID (x-hwid) on the first request; automatic when a panel requires one")
 	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "accept a plain http:// URL (anyone on the network can then change your servers)")
 	return cmd
+}
+
+// Reload after network I/O so that a selection or other edit made during
+// the download isn't overwritten. A newly issued device ID belongs to this
+// installation and must survive the reload.
+func (e *env) reloadSubscriptions() error {
+	state, err := config.LoadState(e.cfg.Dir())
+	if err != nil {
+		return err
+	}
+	if state.HWID == "" {
+		state.HWID = e.state.HWID
+	} else if e.state.HWID != "" && state.HWID != e.state.HWID {
+		return errors.New("device ID changed during download. Try again")
+	}
+	e.state = state
+	return nil
+}
+
+func (e *env) addSubscription(ctx context.Context, sub *config.Subscription, name string) (bool, error) {
+	if err := e.updateSubscription(ctx, sub); err != nil {
+		return false, err
+	}
+	if err := e.reloadSubscriptions(); err != nil {
+		return false, err
+	}
+	sub.Name = name
+	if sub.Name == "" {
+		sub.Name = defaultSubName(sub, e.state)
+	}
+	if e.state.Subscription(sub.Name) != nil {
+		return false, fmt.Errorf("a subscription named %q already exists; choose a different name", sub.Name)
+	}
+	e.state.Subscriptions = append(e.state.Subscriptions, sub)
+	_, current := e.state.Current()
+	selected := !current && len(sub.Servers) > 0
+	if selected {
+		e.state.Select(config.Entry{Group: sub.Name, Server: sub.Servers[0]})
+	}
+	return selected, e.state.Save()
+}
+
+// Only merge the downloaded fields. Never resurrect a removed subscription
+// or replace a more recent successful refresh with an older result.
+func (e *env) saveUpdated(subs []*config.Subscription) error {
+	if err := e.reloadSubscriptions(); err != nil {
+		return err
+	}
+	for _, sub := range subs {
+		s := e.state.Subscription(sub.Name)
+		if s == nil || s.URL != sub.URL || s.UpdatedAt.After(sub.UpdatedAt) {
+			continue
+		}
+		s.AllowHTTP = s.AllowHTTP || sub.AllowHTTP
+		s.SendHWID = s.SendHWID || sub.SendHWID
+		s.LastError = sub.LastError
+		if sub.LastError == "" {
+			s.Servers, s.Info, s.UpdatedAt = sub.Servers, sub.Info, sub.UpdatedAt
+		}
+	}
+	return e.state.Save()
 }
 
 func defaultSubName(sub *config.Subscription, state *config.State) string {
@@ -149,7 +190,8 @@ func (e *env) updateSubscription(ctx context.Context, sub *config.Subscription) 
 	if err != nil {
 		// Fetch errors leave out the URL's token; this keeps them to one
 		// clean line in state.json, the log and the tray.
-		sub.LastError = safetext.Clean(err.Error(), 300)
+		message := strings.ReplaceAll(err.Error(), sub.URL, subscription.Redact(sub.URL))
+		sub.LastError = safetext.Clean(message, 300)
 		return fmt.Errorf("fetch %s: %s", subscription.Redact(sub.URL), sub.LastError)
 	}
 	sub.LastError = ""
@@ -258,7 +300,7 @@ func subUpdateCmd() *cobra.Command {
 				s.AllowHTTP = s.AllowHTTP || allowHTTP
 			}
 			failed := e.updateAll(cmd.Context(), subs)
-			if err := e.state.Save(); err != nil {
+			if err := e.saveUpdated(subs); err != nil {
 				return err
 			}
 			if failed > 0 {
@@ -316,21 +358,25 @@ func subRemoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			subs := e.state.Subscriptions
-			for i, s := range subs {
-				if s.Name == args[0] {
-					e.state.Subscriptions = append(subs[:i:i], subs[i+1:]...)
-					if e.state.Selected != nil && e.state.Selected.Group == s.Name {
-						e.state.Selected = nil
-					}
-					if err := e.state.Save(); err != nil {
-						return err
-					}
-					fmt.Printf("removed subscription %q\n", s.Name)
-					return nil
-				}
+			if err := e.removeSubscription(args[0]); err != nil {
+				return err
 			}
-			return fmt.Errorf("no subscription named %q", args[0])
+			fmt.Printf("removed subscription %q\n", args[0])
+			return nil
 		},
 	}
+}
+
+func (e *env) removeSubscription(name string) error {
+	subs := e.state.Subscriptions
+	for i, s := range subs {
+		if s.Name == name {
+			e.state.Subscriptions = append(subs[:i:i], subs[i+1:]...)
+			if e.state.Selected != nil && e.state.Selected.Group == name {
+				e.state.Selected = nil
+			}
+			return e.state.Save()
+		}
+	}
+	return fmt.Errorf("no subscription named %q", name)
 }

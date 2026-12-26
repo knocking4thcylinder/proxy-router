@@ -73,6 +73,12 @@ func (p *panel) atlasState() (atlasState, error) {
 func (p *panel) atlasAction(q atlasRequest) (any, error) {
 	t := p.t
 	switch q.Action {
+	case "subAdd", "subUpdate", "subUpdateAll", "subRemove":
+		if !t.beginAction("Updating subscriptions…") {
+			return nil, errors.New("An action is already running")
+		}
+		defer t.endAction()
+		return q.applyAtlas(t.dir, &p.prefs, t.selectServer)
 	case "quitTray":
 		return nil, requestTrayQuit(t.dir)
 	case "select", "default", "auto", "experimental":

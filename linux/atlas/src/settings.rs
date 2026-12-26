@@ -8,6 +8,8 @@ use serde_json::json;
 #[derive(Default)]
 pub struct Settings {
     pub update: Option<String>,
+    pub add: subscriptions::Draft,
+    pub removing: String,
     copied: String,
     reset: Option<Task<()>>,
 }
@@ -15,13 +17,14 @@ pub struct Settings {
 pub fn option(label: &'static str, detail: impl Into<SharedString>) -> Stateful<Div> {
     let glyph = match label {
         "Files and logs" | "Config folder" => "folder",
-        "Traffic mode" | "Match" => "globe",
+        "Match" => "globe",
         "Config file" | "Routing rules" | "Service log" | "Domains" => "document",
-        "Check for updates" | "Up to date" | "Update service" | "Install update" => "refresh",
+        "Update service" | "Install update" => "refresh",
         "Change destination for all" => "route",
         "Ungroup rules…" => "ungroup",
         _ => "direct",
     };
+
     button(label)
         .child(icon(glyph, 17., MUTED))
         .child(label)
@@ -71,13 +74,27 @@ impl Atlas {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        option(title, detail.to_owned()).when_else(
+        let item = if action == "check" {
+            button(title)
+                .child(icon(
+                    if self.settings.update.is_some() {
+                        "check"
+                    } else {
+                        "refresh"
+                    },
+                    17.,
+                    MUTED,
+                ))
+                .child(title)
+        } else {
+            option(title, detail.to_owned())
+        };
+        item.when_else(
             enabled,
             |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| {
                     this.error.clear();
                     match action {
-                        "modes" => this.page = Page::Mode,
                         "files" => this.page = Page::Files,
                         "install" => this.page = Page::Install,
                         _ => this.action(json!({"Action":action}), cx),
@@ -96,6 +113,12 @@ impl Atlas {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let hint = match action {
+            "auto" => Some("Switch if the server stalls."),
+            "mode" if on => Some("Use the tunnel for all apps"),
+            "mode" => Some("Proxy only · App rules paused"),
+            _ => None,
+        };
         button(title)
             .role(Role::Switch)
             .aria_label(title)
@@ -103,6 +126,7 @@ impl Atlas {
             .tab_stop(enabled)
             .child(icon(
                 match action {
+                    "mode" => "globe",
                     "auto" => "switch",
                     "experimental" => "flask",
                     _ => "power",
@@ -110,14 +134,9 @@ impl Atlas {
                 18.,
                 MUTED,
             ))
-            .h(px(if action == "auto" { 54. } else { 43. }))
-            .child(div().flex_1().child(title).when(action == "auto", |d| {
-                d.child(
-                    div()
-                        .text_color(rgb(MUTED))
-                        .text_size(px(11.))
-                        .child("Switch if the server stalls."),
-                )
+            .h(px(if hint.is_some() { 54. } else { 43. }))
+            .child(div().flex_1().child(title).when_some(hint, |d, hint| {
+                d.child(div().text_color(rgb(MUTED)).text_size(px(11.)).child(hint))
             }))
             .child(
                 div()
@@ -144,7 +163,6 @@ impl Atlas {
     pub fn settings_page(&self, cx: &mut Context<Self>) -> Div {
         let s = &self.state;
         let ready = !s.busy && !self.pending;
-        let mode = if s.tun { "All traffic" } else { "Proxy only" };
         match self.page {
             Page::Files => {
                 let mut page = self.sheet("Files and logs", cx);
@@ -155,49 +173,6 @@ impl Atlas {
                     ("Config folder", "", "folder"),
                 ] {
                     page = page.child(self.setting(title, detail, action, !self.pending, cx))
-                }
-                page
-            }
-            Page::Mode => {
-                let mut page = self.sheet("Traffic mode", cx);
-                for (title, tun, hint) in [
-                    (
-                        "All traffic",
-                        true,
-                        "Use the tunnel for all apps. Rules take priority over the default server.",
-                    ),
-                    (
-                        "Proxy only",
-                        false,
-                        "Only apps configured to use the local proxy are routed. App rules pause.",
-                    ),
-                ] {
-                    page = page.child(
-                        button(title)
-                            .aria_selected(tun == s.tun)
-                            .tab_stop(ready && !s.foreground)
-                            .h(px(86.))
-                            .when(tun == s.tun, |d| d.bg(rgb(0x302e45)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().font_weight(FontWeight::BOLD).child(title))
-                                    .child(
-                                        div()
-                                            .mt(px(4.))
-                                            .text_size(px(12.))
-                                            .text_color(rgb(MUTED))
-                                            .child(hint),
-                                    ),
-                            )
-                            .when(tun == s.tun, |d| d.child(icon("check", 17., RELAY)))
-                            .when(ready && !s.foreground, |d| {
-                                d.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.action(json!({"Action":"mode","Enabled":tun}), cx)
-                                }))
-                            }),
-                    );
                 }
                 page
             }
@@ -218,7 +193,8 @@ impl Atlas {
                     .id("settings-scroll")
                     .flex_1()
                     .overflow_y_scroll()
-                    .child(self.setting("Traffic mode", mode, "modes", ready && !s.foreground, cx))
+                    .child(self.switch("All traffic", "mode", s.tun, ready && !s.foreground, cx))
+                    .child(self.subscriptions_option(cx))
                     .child(div().h(px(1.)).my(px(6.)).bg(rgba(0xffffff19)))
                     .child(self.switch("Start tray at login", "login", s.login, !self.pending, cx))
                     .child(self.setting("Files and logs", "", "files", true, cx));
@@ -237,9 +213,9 @@ impl Atlas {
                     }
                     value => self.setting(
                         if value.is_some() {
-                            "Up to date"
+                            "App is up to date"
                         } else {
-                            "Check for updates"
+                            "Check for app updates"
                         },
                         "",
                         "check",

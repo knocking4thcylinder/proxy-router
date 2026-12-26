@@ -93,13 +93,30 @@ impl Atlas {
                 }
                 174 + h.min(260)
             }
-            Page::Settings => (361
+            Page::Settings => (415
                 + if s.experimental { 54 } else { 0 }
                 + if s.addresses.is_empty() { 0 } else { 32 }
                 + 43 * s.addresses.len()
                 + if s.outdated && !s.foreground { 43 } else { 0 })
             .min(560),
-            Page::Mode | Page::Files => 260,
+            Page::Files => 260,
+            Page::Subscriptions => {
+                114 + s
+                    .subscriptions
+                    .iter()
+                    .take(3)
+                    .map(|sub| {
+                        if sub.usage.is_empty() && sub.expires.is_empty() {
+                            80
+                        } else {
+                            115
+                        }
+                    })
+                    .sum::<usize>()
+                    .max(110)
+            }
+            Page::AddSubscription => 276,
+            Page::RemoveSubscription => 320,
             Page::Install => 216,
             Page::GroupRoute => 426,
             Page::Editor => 430,
@@ -469,7 +486,10 @@ impl Atlas {
     fn subpage(&self, cx: &mut Context<Self>) -> Div {
         match self.page {
             Page::Servers | Page::Destination | Page::GroupRoute => self.server_picker(cx),
-            Page::Settings | Page::Mode | Page::Files | Page::Install => self.settings_page(cx),
+            Page::Settings | Page::Files | Page::Install => self.settings_page(cx),
+            Page::Subscriptions | Page::AddSubscription | Page::RemoveSubscription => {
+                self.subscriptions_page(cx)
+            }
             _ => self.rules_page(cx),
         }
     }
@@ -478,12 +498,19 @@ impl Atlas {
 impl Render for Atlas {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.rendered != Some(self.page) {
+            if self.rendered == Some(Page::AddSubscription) {
+                self.settings.add = Default::default();
+            }
             self.rendered = Some(self.page);
             self.focus_page(window, cx);
         }
         self.field_focused = self.fields.iter().any(|f| f.is_focused(window));
         if self.page == Page::Editor && self.field_focused {
             self.draft.section_focus = self.fields[input::Field::Group as usize].is_focused(window)
+        }
+        if self.page == Page::AddSubscription && self.field_focused {
+            self.settings.add.name_focus =
+                self.fields[input::Field::SubscriptionName as usize].is_focused(window);
         }
         self.sync_input();
         if self.menu_open {

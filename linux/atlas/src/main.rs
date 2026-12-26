@@ -7,6 +7,7 @@ mod picker;
 mod quit_shortcut;
 mod rules;
 mod settings;
+mod subscriptions;
 mod view;
 
 use gpui::{prelude::*, *};
@@ -25,7 +26,9 @@ enum Page {
     Settings,
     Add,
     Destination,
-    Mode,
+    Subscriptions,
+    AddSubscription,
+    RemoveSubscription,
     Files,
     Editor,
     Match,
@@ -52,7 +55,7 @@ struct Atlas {
     preview: Option<Target>,
     focus: FocusHandle,
     field_focused: bool,
-    fields: [FocusHandle; 4],
+    fields: [FocusHandle; 6],
     rendered: Option<Page>,
     placement: Option<(Bounds<Pixels>, Point<Pixels>)>,
     close_when_idle: bool,
@@ -73,6 +76,10 @@ impl Atlas {
                     Some(
                         "power"
                             | "mode"
+                            | "subAdd"
+                            | "subUpdate"
+                            | "subUpdateAll"
+                            | "subRemove"
                             | "select"
                             | "default"
                             | "ping"
@@ -95,8 +102,14 @@ impl Atlas {
                 Err(message) => self.error = message,
             }
         } else {
-            self.pending = true;
-            println!("{request}");
+            let line = request.to_string();
+            // The parent reads requests with a 64 KiB line scanner.
+            if line.len() >= 64 * 1024 {
+                self.error = "Input is too long. Shorten it and try again.".into();
+            } else {
+                self.pending = true;
+                println!("{line}");
+            }
         }
         cx.notify();
     }
@@ -115,7 +128,7 @@ impl Atlas {
                 Ok(rule) => self.validated(rule, cx),
                 Err(err) => self.error = err.to_string(),
             },
-            "mode" => self.page = Page::Settings,
+            "subAdd" | "subRemove" => self.page = Page::Subscriptions,
             "update" => {
                 self.page = Page::Settings;
                 self.settings.update = None;

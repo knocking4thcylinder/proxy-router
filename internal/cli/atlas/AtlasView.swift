@@ -10,6 +10,7 @@ extension Color {
     static let muted = Color(rgb: 0xacacbc)
     static let ink = Color(rgb: 0xf4f4fa)
     static let danger = Color(rgb: 0xff939e)
+    static let positive = Color(rgb: 0x97deca)
 }
 
 struct Row: ButtonStyle {
@@ -51,6 +52,11 @@ struct AtlasView: View {
                         content(state)
                     }.padding(13)
                 }
+                if !model.notice.isEmpty {
+                    Text(model.notice).font(.caption).foregroundStyle(Color.positive)
+                        .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 13).padding(.bottom, 10)
+                }
                 let problem = model.error.isEmpty ? state.Problem : model.error
                 if !problem.isEmpty {
                     Text(problem).font(.caption).foregroundStyle(Color.danger).lineLimit(4)
@@ -75,7 +81,7 @@ struct AtlasView: View {
         // still has the previous page's height.
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .onExitCommand { if model.page == .home { dismiss() } else { model.back() } }
-        .onChange(of: model.page) { _ in searching = [.servers, .add, .match, .route, .groupRoute].contains(model.page) }
+        .onChange(of: model.page) { _ in searching = [.servers, .add, .match, .route, .groupRoute, .subAdd].contains(model.page) }
     }
 
     @ViewBuilder func content(_ state: Snapshot) -> some View {
@@ -86,8 +92,10 @@ struct AtlasView: View {
         case .group, .confirmGroup, .ungroup: groupEditor(state)
         case .servers, .route, .groupRoute: picker(state)
         case .delete: confirm
-        case .mode: modes(state)
         case .settings: settings(state)
+        case .subs: subscriptions(state)
+        case .subAdd: newSubscription()
+        case .subRemove: removeSubscription(state)
         case .files: files
         case .domains:
             ScrollView {
@@ -109,7 +117,9 @@ struct AtlasView: View {
         case .ungroup: return "Ungroup rules"
         case .delete: return model.editing?.displayName ?? "Delete rule"
         case .settings: return "Settings"
-        case .mode: return "Traffic mode"
+        case .subs: return "Subscriptions"
+        case .subAdd: return "Add subscription"
+        case .subRemove: return "Remove subscription"
         case .add: return "Add rule"
         case .files: return "Files and logs"
         case .domains: return "Service domains"
@@ -124,6 +134,17 @@ struct AtlasView: View {
             Spacer()
             if model.page == .editor, let r = model.editing, model.domains[r.Key] != nil {
                 Button("Domains") { model.show(.domains) }.foregroundStyle(Color.relay).font(.caption)
+            }
+            if model.page == .subs, model.snapshot?.Subscriptions.isEmpty == false {
+                Button { model.updateSubscription() } label: {
+                    HStack(spacing: 5) {
+                        if model.subWork == .all { ProgressView().controlSize(.mini) }
+                        else { Image(systemName: "arrow.clockwise").font(.caption) }
+                        Text(model.subWork == .all ? "Updating…" : "Update all").lineLimit(1)
+                    }
+                }.font(.caption).foregroundStyle(Color.relay)
+                    .disabled(model.pending || model.snapshot?.Busy == true)
+                    .accessibilityLabel("Update all subscriptions")
             }
         }
     }
