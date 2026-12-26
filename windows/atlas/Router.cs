@@ -129,7 +129,7 @@ internal sealed class Router : IDisposable
         }
         if (!Preview && request.Action == "update")
         {
-            if (OwnsWorker || state.Connected) throw new InvalidOperationException("Disconnect before installing this update.");
+            if (RestartRequired) throw new InvalidOperationException("The update is already installed.");
             var channel = await Read<string>(new("channel"));
             var start = Command("update", "--password-dialog");
             if (channel.Length > 0) { start.ArgumentList.Add("--channel"); start.ArgumentList.Add(channel); }

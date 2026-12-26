@@ -151,20 +151,6 @@ func bootstrap(t Target) error {
 	return err
 }
 
-// RestartRunning reloads the existing job with its current arguments and
-// enablement. Let the previous process finish tearing down its TUN routes.
-func RestartRunning(t Target) error {
-	st, err := Query(t)
-	if err != nil || !st.Running {
-		return err
-	}
-	if _, err := run("launchctl", "bootout", domain(t)+"/"+Label); err != nil {
-		return err
-	}
-	waitExit(st.PID, 15*time.Second)
-	return bootstrap(t)
-}
-
 // Stop stops the service and keeps it from starting at boot/login.
 func Stop(t Target) error {
 	svc := domain(t) + "/" + Label

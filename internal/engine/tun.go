@@ -116,6 +116,10 @@ func (d *TUNDevice) Start(cfg map[string]any) (_ *core.Instance, err error) {
 	if tun == nil {
 		return nil, errors.New("missing TUN inbound")
 	}
+	processes, err := prepareProcessRules(pb)
+	if err != nil {
+		return nil, err
+	}
 	inst, err := core.New(pb)
 	if err != nil {
 		return nil, err
@@ -130,6 +134,9 @@ func (d *TUNDevice) Start(cfg map[string]any) (_ *core.Instance, err error) {
 			inst.Close()
 		}
 	}()
+	if err := installProcessRouter(inst, processes); err != nil {
+		return nil, err
+	}
 	raw, err := core.CreateObject(inst, tun)
 	if err != nil {
 		return nil, err

@@ -249,7 +249,7 @@ func asRoot(why string, which rootBinary, args ...string) error {
 	var exe string
 	var err error
 	if which == manualUpgradeBinary {
-		exe, args, err = serviceUpdateCommand(args)
+		exe, err = serviceUpdateCommand()
 	} else {
 		exe, err = rootExecutable(which)
 	}
@@ -628,9 +628,9 @@ func showStatus() error {
 		fmt.Printf("service: %s (%s mode, %s, %s)\n", state, modeName(t), t, auto)
 		if service.Outdated(t) {
 			if newerService(t) {
-				fmt.Println(`note:    the service runs a newer build; "proxy-router update" updates this binary`)
+				fmt.Println(`note:    the installed service binary is newer; "proxy-router update" updates this binary`)
 			} else {
-				fmt.Println(`note:    the service runs a different build than this one; "proxy-router restart" updates it`)
+				fmt.Println(`note:    the installed service binary differs from this one; "proxy-router restart" updates it`)
 			}
 		}
 	}
@@ -653,6 +653,9 @@ func showStatus() error {
 
 func printRunStatus(st runStatus) {
 	fmt.Printf("pid:     %d, up %s\n", st.PID, time.Since(st.Started).Round(time.Second))
+	if st.Version != "" {
+		fmt.Printf("running: %s\n", st.Version)
+	}
 	if st.State == "waiting" {
 		fmt.Printf("waiting: %s\n", st.Waiting)
 		return

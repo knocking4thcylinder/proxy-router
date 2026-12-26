@@ -103,7 +103,10 @@ WantedBy=%s
 // the journal and reads the user's config read-only. Capabilities: NET_ADMIN for the
 // TUN device, routes and SO_MARK, NET_RAW for SO_BINDTODEVICE,
 // NET_BIND_SERVICE for low listen ports, and DAC_READ_SEARCH to read the
-// user's 0600 files in their 0700 home. No PrivateNetwork or
+// user's 0600 files in their 0700 home. SYS_PTRACE permits the readlink
+// checks for /proc/<pid>/{exe,fd/*} across UIDs. The service doesn't need
+// debugging, memory transfer or fd duplication syscalls.
+// No PrivateNetwork or
 // PrivateDevices: it has to manage the host's network and /dev/net/tun.
 const systemHardening = `StandardOutput=journal
 StandardError=journal
@@ -114,7 +117,9 @@ RuntimeDirectoryMode=0755
 Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
 UMask=0077
 NoNewPrivileges=yes
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+SystemCallFilter=~@debug ptrace process_vm_readv process_vm_writev pidfd_getfd process_madvise kcmp
+SystemCallErrorNumber=EPERM
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=yes
@@ -148,13 +153,6 @@ func Install(s Spec) error {
 		}
 	}
 	return nil
-}
-
-// RestartRunning restarts the existing unit, retaining its flags and
-// enablement. try-restart leaves an inactive unit alone.
-func RestartRunning(t Target) error {
-	_, err := systemctl(t, "try-restart", Unit)
-	return err
 }
 
 // Stop stops the service and keeps it from starting at boot/login.

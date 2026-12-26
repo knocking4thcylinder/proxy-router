@@ -202,7 +202,7 @@ impl Atlas {
                 page
             }
             Page::Install => {
-                let warning = "Proxy Router will install the update and reopen the tray. Routing may pause while services restart.";
+                let warning = "The tray will reopen. Routing continues with the current version until the service starts again.";
                 self.sheet("Install update", cx)
                     .child(div().p(px(8.)).child(warning))
                     .child(commit("Install update", ready).when(ready, |d| {
@@ -223,8 +223,13 @@ impl Atlas {
                     .child(self.switch("Start tray at login", "login", s.login, !self.pending, cx))
                     .child(self.setting("Files and logs", "", "files", true, cx));
                 if s.outdated && !s.foreground {
-                    list =
-                        list.child(self.setting("Update service", "Restart", "restart", ready, cx))
+                    list = list.child(self.setting(
+                        "Update service",
+                        "Next start",
+                        "restart",
+                        ready,
+                        cx,
+                    ))
                 }
                 list = list.child(match self.settings.update.as_deref() {
                     Some(version) if !version.is_empty() => {

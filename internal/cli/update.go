@@ -23,7 +23,8 @@ func updateCmd() *cobra.Command {
 		Short: "Update proxy-router to the latest release, a nightly build, or a version",
 		Long: `Check GitHub for a proxy-router release, download it, verify its
 SHA-256 and update this binary and installed background service copies.
-Running services are restarted. Updating the TUN copy asks for your password.
+Running services keep routing and use the update on their next start.
+Updating the TUN copy asks for your password.
 
 With no argument, the release channel this build came from is followed:
 stable builds get the latest release, nightly builds the latest nightly.
@@ -42,7 +43,14 @@ auto_update in config.yaml.`,
 			if len(args) == 1 {
 				want = args[0]
 			}
-			client := update.NewClient()
+			dir, err := configDir()
+			if err != nil {
+				return err
+			}
+			client, err := updateClient(dir)
+			if err != nil {
+				return err
+			}
 			client.Progress = downloadProgress(passwordDialog)
 			return runUpdate(want, channel, check, force, syncServices, client)
 		},
@@ -161,7 +169,50 @@ type manualRelease struct {
 	allowDowngrade  bool
 }
 
-const applyServiceUpdate = "apply-service-update"
+const (
+	applyServiceUpdate = "apply-service-update" // compatibility with previous CLIs
+	stageServiceUpdate = "stage-service-update"
+	stageLocalBuild    = "stage-local-build"
+)
+
+// The desktop's "Update service" action copies the current build, including
+// local builds. Like restart it requires authorization for a different root
+// binary, but it never changes the service definition or stops the service.
+func stageLocalBuildCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    stageLocalBuild,
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			user, system, err := targets()
+			if err != nil {
+				return err
+			}
+			for _, t := range []service.Target{system, user} {
+				if t.Scope == service.User && os.Geteuid() == 0 {
+					continue
+				}
+				st, err := service.Query(t)
+				if err != nil {
+					return err
+				}
+				if !st.Installed || newerService(t) {
+					continue
+				}
+				if t.Scope == service.System && os.Geteuid() != 0 {
+					if err := asRoot("updating the TUN service binary needs root", upgradeBinary, stageLocalBuild); err != nil {
+						return err
+					}
+				} else if _, err := service.InstallBinary(t); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	passwordDialogFlag(cmd)
+	return cmd
+}
 
 func (r manualRelease) updateServices(tag, archive string) error {
 	userT, sysT, err := targets()
@@ -173,7 +224,7 @@ func (r manualRelease) updateServices(tag, archive string) error {
 	}
 	if path := service.DefinitionPath(sysT); path != "" {
 		if _, err := os.Stat(path); err == nil {
-			args := []string{applyServiceUpdate, tag, r.version}
+			args := []string{stageServiceUpdate, tag, r.version}
 			if r.allowDowngrade {
 				args = append(args, "--allow-downgrade")
 			}
@@ -188,40 +239,44 @@ func (r manualRelease) updateServices(tag, archive string) error {
 	return r.updateInstalledService(userT)
 }
 
-// Prefer the protected helper and negotiate its capabilities before
-// elevating. Older CLIs also call the newer helper without an archive.
-func serviceUpdateCommand(args []string) (string, []string, error) {
+// Older helpers restart the live service after replacing its binary.
+// Only use an installed helper that explicitly supports staging.
+func serviceUpdateCommand() (string, error) {
 	if installed, err := service.RootBinary(); err == nil {
-		help, err := exec.Command(installed, applyServiceUpdate, "--help").Output()
-		if err == nil && strings.Contains(string(help), applyServiceUpdate+" tag version") {
-			if !strings.Contains(string(help), "--archive") && len(args) >= 2 && args[len(args)-2] == "--archive" {
-				fmt.Println("Legacy TUN helper needs a separate download for this upgrade.")
-				args = args[:len(args)-2]
-			}
-			return installed, args, nil
+		help, err := exec.Command(installed, stageServiceUpdate, "--help").Output()
+		if err == nil && strings.Contains(string(help), stageServiceUpdate+" tag version") {
+			return installed, nil
 		}
 	}
 	self, err := selfExecutable()
 	if err == nil {
 		fmt.Fprintf(os.Stderr, "using this build (%s) to authenticate the TUN service update\n", self)
 	}
-	return self, args, err
+	return self, err
 }
 
 func applyServiceUpdateCmd() *cobra.Command {
 	var rel manualRelease
 	var archive string
 	cmd := &cobra.Command{
-		Use:    applyServiceUpdate + " tag version",
-		Hidden: true,
-		Args:   cobra.ExactArgs(2),
+		Use:     stageServiceUpdate + " tag version",
+		Aliases: []string{applyServiceUpdate},
+		Hidden:  true,
+		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if os.Geteuid() != 0 {
 				return errors.New("updating the TUN service binary needs root")
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
 			defer cancel()
-			client := update.NewClient()
+			dir, err := configDir()
+			if err != nil {
+				return err
+			}
+			client, err := updateClient(dir)
+			if err != nil {
+				return err
+			}
 			release, err := serviceRelease(ctx, client, args[0], args[1])
 			if err != nil {
 				return err
@@ -296,10 +351,10 @@ func (r manualRelease) updateInstalledService(t service.Target) error {
 	if !r.allowDowngrade {
 		v, _ = binaryVersion(path)
 	}
-	return r.apply(t, st, v, service.UpdateBinary, service.RestartRunning)
+	return r.apply(t, st, v, service.UpdateBinary)
 }
 
-func (r manualRelease) apply(t service.Target, st service.Status, installedVersion string, copyBinary func(service.Target, string) error, restart func(service.Target) error) error {
+func (r manualRelease) apply(t service.Target, st service.Status, installedVersion string, copyBinary func(service.Target, string) error) error {
 	if !r.allowDowngrade && update.Compare(installedVersion, r.version) > 0 {
 		fmt.Printf("the %s already has a newer build (%s). Use --force to replace it.\n", t, installedVersion)
 		return nil
@@ -308,21 +363,9 @@ func (r manualRelease) apply(t service.Target, st service.Status, installedVersi
 		return fmt.Errorf("install the %s binary: %w", t, err)
 	}
 	if st.Running {
-		fmt.Printf("restarting the %s with %s...\n", t, r.version)
-		if err := restart(t); err != nil {
-			return fmt.Errorf("restart the %s: %w", t, err)
-		}
+		fmt.Printf("staged %s for the next start of the %s. Current routing continues.\n", r.version, t)
 	} else {
 		fmt.Printf("updated the %s binary to %s. The service is stopped.\n", t, r.version)
 	}
 	return nil
 }
-
-// errRestartForUpdate asks main to exit with a failure status, so systemd
-// (Restart=on-failure) and launchd (KeepAlive SuccessfulExit=false) start
-// the new build. It is not an error to show the user.
-var errRestartForUpdate = errors.New("restarting to apply an update")
-
-// IsRestartForUpdate reports whether err is the service asking to be
-// restarted after installing an update.
-func IsRestartForUpdate(err error) bool { return errors.Is(err, errRestartForUpdate) }

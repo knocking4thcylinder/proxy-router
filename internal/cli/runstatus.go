@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -20,6 +21,7 @@ import (
 // in status.json for "proxy-router status".
 type runStatus struct {
 	PID     int       `json:"pid"`
+	Version string    `json:"version,omitempty"`
 	Started time.Time `json:"started"`
 	Service bool      `json:"service"`
 	// State is "waiting" (for network, or for another VPN to disconnect)
@@ -70,7 +72,7 @@ func logPath(dir string) string { return filepath.Join(dir, "proxy-router.log") 
 
 func describeRun(e *env, o runOptions, state, waiting string) runStatus {
 	st := runStatus{
-		PID: os.Getpid(), Started: processStart, Service: o.service,
+		PID: os.Getpid(), Version: version(), Started: processStart, Service: o.service,
 		State: state, Waiting: waiting, Mode: "proxy",
 		Socks: e.cfg.Listen.Socks, HTTP: e.cfg.Listen.HTTP,
 		Server: "(none)",
@@ -116,18 +118,36 @@ func removeRunStatus(dir string) {
 // readRunStatus returns the status of a live proxy-router process: one
 // running as root (the TUN service), or else the user's.
 func readRunStatus(dir string) (runStatus, bool) {
-	if st, ok := parseRunStatus(os.ReadFile(filepath.Join(systemRunDir(), "status.json"))); ok {
-		return st, true
-	}
-	return parseRunStatus(config.ReadUserFile(dir, "status.json"))
+	st, live, _ := checkedRunStatus(dir)
+	return st, live
 }
 
-func parseRunStatus(data []byte, err error) (runStatus, bool) {
-	var st runStatus
-	if err != nil || json.Unmarshal(data, &st) != nil {
-		return st, false
+// An unreadable status is different from a disconnected session for the
+// updater. Other callers can still display whatever status is available.
+func checkedRunStatus(dir string) (runStatus, bool, error) {
+	st, live, systemErr := parseRunStatus(os.ReadFile(filepath.Join(systemRunDir(), "status.json")))
+	if live {
+		return st, true, nil
 	}
-	return st, st.PID == os.Getpid() || service.Alive(st.PID)
+	st, live, err := parseRunStatus(config.ReadUserFile(dir, "status.json"))
+	return st, live, errors.Join(systemErr, err)
+}
+
+func parseRunStatus(data []byte, err error) (runStatus, bool, error) {
+	var st runStatus
+	if errors.Is(err, os.ErrNotExist) {
+		return st, false, nil
+	}
+	if err != nil {
+		return st, false, err
+	}
+	if err := json.Unmarshal(data, &st); err != nil {
+		return st, false, err
+	}
+	if st.PID <= 0 {
+		return st, false, errors.New("invalid routing process ID")
+	}
+	return st, st.PID == os.Getpid() || service.Alive(st.PID), nil
 }
 
 // waitForUplink checks TUN mode's preconditions: a network connection, and
@@ -162,7 +182,7 @@ shows what's connected), or pass --force to start anyway`, d.Tunnel)
 			shown = reason
 			fmt.Printf("%s waiting: %s\n", time.Now().Format(time.TimeOnly), reason)
 			writeRunStatus(dir, runStatus{
-				PID: os.Getpid(), Started: processStart, Service: o.service,
+				PID: os.Getpid(), Version: version(), Started: processStart, Service: o.service,
 				State: "waiting", Waiting: reason, Mode: "tun",
 			})
 		}
