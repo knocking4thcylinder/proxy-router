@@ -11,6 +11,10 @@ internal sealed record Server(string Group, string Name, string Label, string Co
         .All(word => $"{Name} {Label} {Group} {Country}".Contains(word, StringComparison.OrdinalIgnoreCase));
 }
 
+// Display data only. The subscription link never leaves the CLI config.
+internal sealed record Subscription(string Name = "", int Servers = 0, string Updated = "", bool Failed = false,
+    string Usage = "", double Fraction = 0, string Expires = "", string Warning = "", bool Limited = false);
+
 internal sealed record Rule(string Key, string Title, string Kind, string Value,
     string Section = "", string Alias = "", string Group = "", string Server = "",
     bool Direct = false, bool Blocked = false)
@@ -24,8 +28,11 @@ internal sealed record ProgramMatch(string Name, string Process);
 
 internal sealed class Snapshot
 {
+    // A bridge that omits or nulls the array must not break Settings.
+    private Subscription[] subscriptions = [];
     public Target Current { get; set; } = new("", "");
-    public Server[] Servers { get; init; } = [];
+    public Server[] Servers { get; set; } = [];
+    public Subscription[] Subscriptions { get => subscriptions; set => subscriptions = value ?? []; }
     public List<Rule> Rules { get; init; } = [];
     public Dictionary<string, string> Addresses { get; init; } = [];
     public long UpdateSeconds { get; init; }

@@ -295,3 +295,51 @@ func TestGPUIFastestDefault(t *testing.T) {
 		t.Fatal("scan did not activate and remember proxy")
 	}
 }
+
+func TestGPUISubscriptionActions(t *testing.T) {
+	p := gpuiTestPanel(t)
+	st, err := config.LoadState(p.t.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Subscriptions = []*config.Subscription{{Name: "Example", URL: "https://example.invalid/private-token", LastError: "private-token"}}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	in := make(chan []byte, 4)
+	in <- []byte(`{"Action":"subAdd","Value":"http://example.invalid/private-token"}`)
+	in <- []byte(`{"Action":"subRemove","Name":"Example"}`)
+	in <- []byte(`{"Action":"subUpdate","Name":"Example"}`)
+	in <- []byte(`{"Action":"subUpdateAll"}`)
+	close(in)
+	var out bytes.Buffer
+	if err := p.serveGPUI(&out, in, nil); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out.Bytes(), []byte("private-token")) {
+		t.Fatal("subscription token leaked to GPUI")
+	}
+	d := json.NewDecoder(&out)
+	var replies []string
+	var last atlasState
+	for d.More() {
+		var msg struct {
+			atlasState
+			Command, Action, Error string
+		}
+		if err := d.Decode(&msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg.Command == "done" {
+			if (msg.Action == "subRemove") != (msg.Error == "") {
+				t.Fatalf("unexpected %s error %q", msg.Action, msg.Error)
+			}
+			replies = append(replies, msg.Action)
+		} else {
+			last = msg.atlasState
+		}
+	}
+	if len(replies) != 4 || last.Subscriptions == nil || len(last.Subscriptions) != 0 || last.Busy {
+		t.Fatalf("unexpected replies %v or state %+v", replies, last)
+	}
+}

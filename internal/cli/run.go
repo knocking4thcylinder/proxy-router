@@ -287,7 +287,7 @@ func refreshStale(ctx context.Context) bool {
 	failed := e.updateAll(ctx, stale)
 	if config.Confined() {
 		keepRefreshed(e.state, stale)
-	} else if err := e.state.Save(); err != nil {
+	} else if err := e.saveUpdated(stale); err != nil {
 		fmt.Fprintf(os.Stderr, "save state: %v\n", err)
 	}
 	fmt.Fprintf(os.Stderr, "subscription refresh finished: %d updated, %d failed\n", len(stale)-failed, failed)

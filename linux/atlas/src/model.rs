@@ -19,8 +19,22 @@ pub struct State {
     pub foreground: bool,
     pub tun: bool,
     pub current: Target,
+    pub subscriptions: Vec<Subscription>,
     pub servers: Vec<Server>,
     pub rules: Vec<Rule>,
+}
+#[derive(Default, Deserialize, Clone, PartialEq)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct Subscription {
+    pub name: String,
+    pub servers: usize,
+    pub updated: String,
+    pub failed: bool,
+    pub usage: String,
+    pub fraction: f32,
+    pub limited: bool,
+    pub expires: String,
+    pub warning: String,
 }
 #[derive(Default, Deserialize, Clone, PartialEq)]
 #[serde(default, rename_all = "PascalCase")]

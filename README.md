@@ -147,7 +147,13 @@ In **Atlas**:
 - Click **Default route** to choose **Direct** or a server for unmatched
   traffic, search by name/country/subscription, star favorites, measure
   latency, or pick **Fastest available** (with experimental auto-switching).
-- Switch to **All traffic** in **Settings** to enable [app routing](#app-routing).
+- Open **Settings → Subscriptions** to add an HTTPS link and an optional
+  name, refresh one provider or **Update all**, or remove a subscription.
+  A failed refresh keeps cached servers. Removing a subscription clears
+  its selected server and blocks rules pinned to its servers until you
+  reassign them. It does not cancel the provider plan.
+- Turn on **All traffic** in **Settings** to enable [app routing](#app-routing).
+  Turn it off for proxy-only mode.
 - Use **Start tray at login** in Settings to launch on
   login. Keep the binary in a stable location (e.g. `~/go/bin`).
 
@@ -252,7 +258,7 @@ proxy-router update v0.2.0      # pin a version
 proxy-router update --force     # reinstall or downgrade
 ```
 
-In the desktop app, open **Settings** to check for and install updates.
+In the desktop app, choose **Settings → Check for app updates**. If an update is available, choose **Install update**.
 The Linux and macOS tray can reopen independently of the service. On
 Windows, the tray keeps its routing worker and firewall filters active
 until you disconnect, then reopens with the new build.

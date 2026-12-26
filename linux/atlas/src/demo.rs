@@ -16,6 +16,69 @@ impl Atlas {
             "auto" => s.auto = request["Enabled"] == true,
             "login" => s.login = request["Enabled"] == true,
             "check" => return Ok(json!("")),
+            "subUpdate" | "subUpdateAll" => {
+                for sub in &mut s.subscriptions {
+                    if request["Action"] == "subUpdateAll" || request["Name"] == sub.name {
+                        sub.updated = "just now".into();
+                        sub.failed = false;
+                    }
+                }
+            }
+            "subAdd" => {
+                let Some(host) = request["Value"]
+                    .as_str()
+                    .and_then(|v| v.strip_prefix("https://"))
+                    .and_then(|v| v.split(['/', '?', '#']).next()?.rsplit('@').next())
+                    .filter(|v| !v.is_empty())
+                else {
+                    return Err("Enter a valid HTTPS subscription URL".into());
+                };
+                let name = request["Name"]
+                    .as_str()
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or(host);
+                if s.subscriptions
+                    .iter()
+                    .any(|sub| sub.name.eq_ignore_ascii_case(name))
+                {
+                    return Err("Choose another subscription name".into());
+                }
+                let id = Target {
+                    group: name.into(),
+                    name: "Paris".into(),
+                };
+                s.servers.push(Server {
+                    id: id.clone(),
+                    label: id.name.clone(),
+                    country: "France".into(),
+                    flag: "🇫🇷".into(),
+                    recent: -1,
+                    ..Default::default()
+                });
+                if s.current.name.is_empty() {
+                    s.current = id
+                }
+                s.subscriptions.push(model::Subscription {
+                    name: name.into(),
+                    servers: 1,
+                    updated: "just now".into(),
+                    ..Default::default()
+                });
+            }
+            "subRemove" => {
+                s.subscriptions.retain(|sub| sub.name != request["Name"]);
+                s.servers
+                    .retain(|server| server.id.group != request["Name"]);
+                if request["Name"] == s.current.group {
+                    s.current = Target::default();
+                    s.auto = false;
+                }
+                for rule in &mut s.rules {
+                    if request["Name"] == rule.group {
+                        rule.blocked = true
+                    }
+                }
+            }
             "favorite" => {
                 if let Some(server) = s
                     .servers
@@ -27,7 +90,7 @@ impl Atlas {
             }
             "ping" => return Err("Demo uses sample latencies".into()),
             "fastest" => {
-                s.current = s.servers[0].id.clone();
+                s.current = s.servers.first().ok_or("No servers to test")?.id.clone();
                 s.default = "proxy".into()
             }
             "select" => {

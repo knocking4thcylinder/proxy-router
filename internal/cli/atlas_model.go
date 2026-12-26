@@ -60,6 +60,7 @@ type atlasState struct {
 	Connected, Foreground, Tun, Busy, Auto, Experimental, Login, Outdated bool
 	Current                                                 serverID
 	Rules                                                   []atlasRule
+	Subscriptions                                           []atlasSubscription
 	Servers                                                 []atlasServer
 	Addresses                                               map[string]string
 }
@@ -67,6 +68,7 @@ type atlasState struct {
 func populateAtlas(a atlasState, dir string, prefs pickerPrefs, routes config.AppRoutes) (atlasState, error) {
 	state, err := config.LoadState(dir)
 	if err != nil {
+		a.Subscriptions = []atlasSubscription{}
 		a.Problem = err.Error()
 		return a, nil
 	}
@@ -88,6 +90,7 @@ func populateAtlas(a atlasState, dir string, prefs pickerPrefs, routes config.Ap
 		item.RuleLabel = labels[key]
 		a.Rules = append(a.Rules, item)
 	}
+	a.Subscriptions = atlasSubscriptions(state, a.Default, a.Rules)
 	cache := loadPingCache(dir)
 	for _, en := range entries {
 		id := serverID{en.Group, en.Server.Name}
@@ -150,6 +153,8 @@ func (q atlasRequest) draft() (appRouteEdit, error) {
 
 func (q atlasRequest) applyAtlas(dir string, prefs *pickerPrefs, selectServer func(string, string) bool) (any, error) {
 	switch q.Action {
+	case "subAdd", "subUpdate", "subUpdateAll", "subRemove":
+		return nil, q.changeSubscription(dir)
 	case "mode":
 		return nil, savePanelMode(dir, q.Enabled)
 	case "catalog":
