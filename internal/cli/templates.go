@@ -61,6 +61,8 @@ geo:
   geosite: https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
 
 ping:
+  # TUN checks its default proxy through this URL before taking over
+  # traffic and every 15 seconds while active. Use a small, reliable URL.
   url: https://www.gstatic.com/generate_204
   timeout: 5s
   # Max simultaneous tests per server IP. Providers often put dozens of
@@ -81,7 +83,7 @@ ping:
 # ping.download_url through the server. After "failures" failed downloads in
 # a row (the download stalls, or takes longer than timeout), it tests the
 # other servers (of the --group given, if any) and switches to the fastest
-# working one. Nothing is tested while traffic flows fine. Hysteria (QUIC) is
+# working one. The TUN connection check is independent. Hysteria (QUIC) is
 # watched for unanswered handshakes and a server gone silent, and also checked
 # every 5 intervals; servers whose connections can't be watched (XHTTP over
 # HTTP/3, mKCP, WireGuard) are checked every interval. Picking a server by

@@ -114,6 +114,8 @@ internal sealed class Router : IDisposable
                 throw new FileNotFoundException("All traffic requires wintun.dll beside proxy-router.exe.");
             if (start)
             {
+                // Surface the proxy diagnostic before UAC or stopping a working proxy.
+                if (tunnel && (!running || !state.Tun)) await Read<object?>(new("checkTUN"));
                 try { await Start(tunnel); }
                 catch (Exception failure) when (running && worker == null)
                 {
@@ -177,7 +179,7 @@ internal sealed class Router : IDisposable
             }
             if (worker != null) await Stop();
             begin.Set();
-            until = Environment.TickCount64 + 20000;
+            until = Environment.TickCount64 + 30000;
             while (!next.HasExited && Environment.TickCount64 < until)
             {
                 var state = await Read<Snapshot>(new("state"));

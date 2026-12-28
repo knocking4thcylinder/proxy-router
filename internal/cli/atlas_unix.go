@@ -38,6 +38,9 @@ func (p *panel) atlasState() (atlasState, error) {
 			a.Default = ""
 		}
 	}
+	if m.proxyError != "" && a.Problem == "" {
+		a.Problem = m.proxyError
+	}
 	if m.configErr != "" {
 		a.Problem = m.configErr
 	}

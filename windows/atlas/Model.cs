@@ -41,6 +41,7 @@ internal sealed class Snapshot
     public string Default { get; set; } = "proxy";
     public string Icon { get; set; } = "off";
     public string Note { get; set; } = "";
+    public string ProxyError { get; init; } = "";
     public string Problem { get; init; } = "";
     public string Revision { get; init; } = "";
     public bool Auto { get; set; }

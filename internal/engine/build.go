@@ -251,6 +251,13 @@ func Build(p Plan) (map[string]any, []string, error) {
 	routingRules = append(routingRules, map[string]any{
 		"inboundTag": []string{"tun", "socks", "http"}, "port": "53", "outboundTag": "dns-out", "ruleTag": "client_dns",
 	})
+	if p.TUNName != "" {
+		// Only internal probes have this inbound tag. Test the actual
+		// default even if a rule would send the test site direct.
+		probe := map[string]any{"inboundTag": []string{tunProbeTag}}
+		targets[rules.Default].set(probe)
+		routingRules = append(routingRules, probe)
+	}
 	routingRules = append(routingRules, sysRules...)
 	for i, r := range rules.Rules {
 		if isOldLocalRule(r) {

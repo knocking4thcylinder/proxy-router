@@ -267,6 +267,8 @@ type trayModel struct {
 	busy       bool
 	configErr  string
 	actionErr  string
+	proxyError string
+	blocked    bool // TUN startup failed, only the status process is running
 }
 
 type trayAddr struct{ label, addr string }
@@ -391,11 +393,15 @@ func (t *tray) poke() {
 func (t *tray) refresh() {
 	m := t.model()
 	t.mu.Lock()
+	alert := m.proxyAlert(t.last)
 	same := t.built && fmt.Sprintf("%#v", m) == fmt.Sprintf("%#v", t.last)
 	t.last, t.built = m, true
 	t.mu.Unlock()
 	if same {
 		return
+	}
+	if alert != "" {
+		go notify("Proxy Router", alert)
 	}
 	setTrayIcon(m.icon)
 	systray.SetTooltip(m.tooltip())
@@ -403,6 +409,18 @@ func (t *tray) refresh() {
 		systray.ResetMenu()
 		t.build(m)
 	}
+}
+
+// Only the tray sends desktop notifications. The privileged service
+// publishes status without accessing the user's desktop session.
+func (m trayModel) proxyAlert(prev trayModel) string {
+	if m.proxyError == "" || prev.proxyError != "" && prev.blocked == m.blocked {
+		return ""
+	}
+	if m.blocked {
+		return m.proxyError
+	}
+	return "Proxy unavailable. TUN is still on. " + m.proxyError + ". Check or switch servers."
 }
 
 func (t *tray) model() trayModel {
@@ -414,7 +432,8 @@ func (t *tray) model() trayModel {
 	us, _ := service.Query(t.userT)
 	ss, _ := service.Query(t.sysT)
 	st, live := readRunStatus(t.dir)
-	m.connected = us.Running || ss.Running || (live && st.Service)
+	m.blocked = live && st.State == "blocked"
+	m.connected = !m.blocked && (us.Running || ss.Running || (live && st.Service))
 	m.foreground = live && !st.Service
 	m.autostart = trayAutostartEnabled()
 	m.outdated = (us.Installed && t.outdated(t.userT)) || (ss.Installed && t.outdated(t.sysT))
@@ -465,6 +484,13 @@ func (t *tray) model() trayModel {
 	}
 	m.icon = "off"
 	switch {
+	case live && st.ProxyError != "":
+		m.icon, m.proxyError = "alert", st.ProxyError
+		m.status = "Proxy unavailable · TUN on"
+		if m.blocked {
+			m.status = "TUN start blocked"
+		}
+		m.details = append(m.details, st.ProxyError)
 	case m.foreground:
 		m.icon = "on"
 		m.status = fmt.Sprintf("Running in a Terminal · %s (pid %d)", mode, st.PID)
@@ -483,7 +509,7 @@ func (t *tray) model() trayModel {
 	default:
 		m.status = "Disconnected"
 	}
-	if live && st.State != "waiting" {
+	if live && st.State == "running" {
 		server := st.Server // "#3 group/name"
 		if strings.HasPrefix(server, "#") {
 			_, server, _ = strings.Cut(server, " ")
@@ -617,6 +643,14 @@ func (t *tray) build(m trayModel) {
 // warnings adds a line for each thing that needs the user, each opening
 // what fixes it.
 func (t *tray) warnings(m trayModel) {
+	if m.proxyError != "" {
+		systray.AddMenuItem(menuLabel("⚠ "+m.proxyError), "Test or switch servers").Disable()
+		if m.blocked {
+			t.onClick(systray.AddMenuItem("Stop Service and Clear Kill Switch", ""), m.busy, func() {
+				t.run("Disconnecting…", true, "stop")
+			})
+		}
+	}
 	if m.configErr != "" {
 		t.onClick(systray.AddMenuItem(menuLabel("⚠ Config error: "+firstLine(m.configErr)), "Open config.yaml"), false, func() {
 			openText(filepath.Join(t.dir, "config.yaml"))
@@ -871,6 +905,9 @@ func (t *tray) run(what string, root bool, args ...string) {
 		}
 		if err != nil {
 			msg := lastLines(out.String(), 4)
+			if _, problem, ok := strings.Cut(msg, "TUN start blocked: "); ok {
+				msg = "TUN start blocked: " + firstLine(problem)
+			}
 			if msg == "" {
 				msg = err.Error()
 			}

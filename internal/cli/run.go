@@ -145,6 +145,7 @@ func buildCurrentNotes(o runOptions) (*env, map[string]any, []string, error) {
 	if o.tunName != "" {
 		// The kill switch recognizes proxy-router's own connections by it.
 		engine.MarkSockets(xc, own.Mark)
+		e.tunCheck = newTUNCheck(e, o, rules.Default)
 	}
 	return e, xc, append(notes, appNotes...), nil
 }
@@ -409,6 +410,13 @@ func run(ctx context.Context, o runOptions) error {
 
 	var device *engine.TUNDevice
 	if o.tunName != "" {
+		if err := e.tunCheck.preflight(ctx, xc); err != nil {
+			if o.service {
+				holdBlockedTUN(ctx, dir, err)
+				return nil
+			}
+			return err
+		}
 		device, err = engine.OpenTUN(o.tunName, e.cfg.TUN)
 		if err != nil {
 			return fmt.Errorf("TUN: %w", err)
@@ -486,7 +494,11 @@ func run(ctx context.Context, o runOptions) error {
 	// exits instead of staying up with nothing behind it.
 	var fatal error
 	printStatus(e, o)
-	writeRunStatus(dir, describeRun(e, o, "running", ""))
+	status := describeRun(e, o, "running", "")
+	writeRunStatus(dir, status)
+	var health tunMonitor
+	health.start(ctx, e.tunCheck, inst, tunCheckInterval, false)
+	defer health.stop()
 
 	if o.systemProxy {
 		restore, err := setSystemProxy(e.cfg)
@@ -600,7 +612,16 @@ func run(ctx context.Context, o runOptions) error {
 		go autoUpdateLoop(refreshCtx, o.tunName != "")
 	}
 
-	appliedApps := e.apps.Revision()
+	// Keep an active warning until a working probe clears it. An unrelated
+	// config change or a failed auto-switch scan can restart the same route.
+	updateStatus := func(ne *env) {
+		next := describeRun(ne, o, "running", "")
+		if e.tunCheck == ne.tunCheck {
+			next.ProxyError = status.ProxyError
+		}
+		e, status = ne, next
+		writeRunStatus(dir, status)
+	}
 	// gen counts main instances, so a health check that went through one
 	// that has since been replaced is ignored.
 	gen := 0
@@ -623,9 +644,11 @@ func run(ctx context.Context, o runOptions) error {
 		}
 		nextRaw, _ := json.Marshal(next)
 		if bytes.Equal(raw, nextRaw) && !force {
-			if ne.apps.Revision() != appliedApps {
-				writeRunStatus(dir, describeRun(ne, o, "running", ""))
-				appliedApps = ne.apps.Revision()
+			if ne.tunCheck != e.tunCheck {
+				updateStatus(ne)
+				health.start(ctx, e.tunCheck, inst, 0, false)
+			} else if ne.apps.Revision() != status.AppRevision && o.tunName != "" {
+				updateStatus(ne)
 			}
 			return
 		}
@@ -633,6 +656,7 @@ func run(ctx context.Context, o runOptions) error {
 			fmt.Fprintln(os.Stderr, "note:", note)
 		}
 		// Ports must be free before the new instance can bind them.
+		health.stop()
 		stop(inst)
 		inst = nil
 		gen++
@@ -643,22 +667,32 @@ func run(ctx context.Context, o runOptions) error {
 			_ = json.Unmarshal(raw, &prev)
 			if inst, err = start(prev); err != nil {
 				fatal = fmt.Errorf("couldn't restore the proxy after a failed reload: %w", err)
+			} else {
+				health.start(ctx, e.tunCheck, inst, 0, status.ProxyError != "")
 			}
 			return
 		}
 		inst, raw = newInst, nextRaw
 		fmt.Printf("%s reloaded (%s)\n", time.Now().Format(time.TimeOnly), reason)
 		if ne != nil {
-			appliedApps = ne.apps.Revision()
 			printStatus(ne, o)
-			writeRunStatus(dir, describeRun(ne, o, "running", ""))
+			updateStatus(ne)
 		}
+		health.start(ctx, e.tunCheck, inst, 0, status.ProxyError != "")
 	}
 
 	for fatal == nil {
 		select {
 		case <-ctx.Done():
 			return nil
+		case problem := <-health.events:
+			status.ProxyError = problem
+			writeRunStatus(dir, status)
+			if problem != "" {
+				fmt.Fprintf(os.Stderr, "%s TUN remains on. %s. Test servers with \"proxy-router ping\" or switch with \"proxy-router use <server>\".\n", now(), problem)
+			} else {
+				fmt.Printf("%s TUN proxy is responding again\n", now())
+			}
 		case sig := <-sigs:
 			if sig == syscall.SIGHUP {
 				reload("SIGHUP", false)

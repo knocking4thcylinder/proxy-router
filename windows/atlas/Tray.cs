@@ -10,6 +10,7 @@ internal sealed class Tray : IDisposable
     private static extern bool DestroyIcon(nint icon);
 
     private readonly Forms.NotifyIcon icon;
+    private bool proxyDown;
     private readonly Forms.ContextMenuStrip menu;
     private readonly Dictionary<string, Icon> icons = [];
     public Point? Anchor { get; private set; }
@@ -42,6 +43,10 @@ internal sealed class Tray : IDisposable
             finally { DestroyIcon(handle); }
         }
         icon.Icon = image;
+        if (!proxyDown && data.ProxyError.Length > 0)
+            icon.ShowBalloonTip(10000, "Proxy unavailable · TUN is still on",
+                data.ProxyError + ". Check or switch servers.", Forms.ToolTipIcon.Warning);
+        proxyDown = data.ProxyError.Length > 0;
         var tip = "Proxy Router · " + (busy ? "Working…" : data.Note);
         icon.Text = tip[..Math.Min(tip.Length, 63)];
     }

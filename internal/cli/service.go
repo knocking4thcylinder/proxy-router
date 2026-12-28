@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/knocking4thcylinder/proxy-router/internal/config"
+	"github.com/knocking4thcylinder/proxy-router/internal/netif"
 	"github.com/knocking4thcylinder/proxy-router/internal/secpath"
 	"github.com/knocking4thcylinder/proxy-router/internal/service"
 )
@@ -466,13 +468,25 @@ func startService(o startOptions, restart bool) error {
 	}
 	args = append(args, o.runArgs()...)
 	spec := service.Spec{Target: want, Binary: service.BinaryPath(want), Args: args}
-	if cur, _ := service.Query(want); cur.Running && !restart && service.UpToDate(spec) {
+	st, live := readRunStatus(dir)
+	if cur, _ := service.Query(want); cur.Running && !restart && service.UpToDate(spec) && !(live && st.State == "blocked") {
 		fmt.Println("already running")
 		if err := showStatus(); err != nil {
 			return err
 		}
 		allowInstalledSudo(want, dir)
 		return nil
+	}
+	// Refuse a bad route before installing/enabling a service or stopping
+	// a working one. The service checks its own snapshot again at boot
+	// and on restart, including starts outside this command.
+	if useTUN {
+		if d, _ := netif.Detect(); d.Tunnel != "" && !(live && d.Tunnel == st.TUN) && !o.force {
+			return fmt.Errorf("TUN start blocked: disconnect the other VPN (%s) first", d.Tunnel)
+		}
+		if err := preflightTUNStart(context.Background(), o.rules, o.server); err != nil {
+			return err
+		}
 	}
 	if useTUN && us.Installed {
 		// Through the user's service manager; no files are touched.
@@ -491,10 +505,10 @@ func startService(o startOptions, restart bool) error {
 	if err := service.Install(spec); err != nil {
 		return err
 	}
-	fmt.Printf("started in %s mode (%s, %s)\n", modeName(want), want, autostart(want))
 	if err := waitStarted(dir, want, begin); err != nil {
 		return err
 	}
+	fmt.Printf("started in %s mode (%s, %s)\n", modeName(want), want, autostart(want))
 	allowInstalledSudo(want, dir)
 	return nil
 }
@@ -507,9 +521,13 @@ func tunInstalled() bool {
 
 // waitStarted waits for the new service process to report in.
 func waitStarted(dir string, t service.Target, begin time.Time) error {
-	deadline := time.Now().Add(20 * time.Second)
+	// A cold pool can need two 10-second probes and a retry delay.
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if st, ok := readRunStatus(dir); ok && st.Service && !st.Started.Before(begin.Add(-time.Second)) {
+			if st.State == "blocked" {
+				return errors.New(st.ProxyError)
+			}
 			printRunStatus(st)
 			return nil
 		}
@@ -621,6 +639,9 @@ func showStatus() error {
 		if running {
 			state = "running"
 		}
+		if t.Scope == service.System && live && st.State == "blocked" {
+			state = "start blocked"
+		}
 		auto := autostart(t)
 		if !q.Enabled {
 			auto = "won't start automatically"
@@ -655,6 +676,14 @@ func printRunStatus(st runStatus) {
 	fmt.Printf("pid:     %d, up %s\n", st.PID, time.Since(st.Started).Round(time.Second))
 	if st.Version != "" {
 		fmt.Printf("running: %s\n", st.Version)
+	}
+	if st.State == "blocked" {
+		fmt.Println(st.ProxyError)
+		fmt.Println(`Retry with "proxy-router start --tun". If a previous kill switch is still active, "sudo proxy-router stop" removes it.`)
+		return
+	}
+	if st.ProxyError != "" {
+		fmt.Printf("proxy:   %s. TUN remains on. Test with \"proxy-router ping\" or switch with \"proxy-router use <server>\".\n", st.ProxyError)
 	}
 	if st.State == "waiting" {
 		fmt.Printf("waiting: %s\n", st.Waiting)

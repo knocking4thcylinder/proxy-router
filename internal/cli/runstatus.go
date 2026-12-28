@@ -24,8 +24,8 @@ type runStatus struct {
 	Version string    `json:"version,omitempty"`
 	Started time.Time `json:"started"`
 	Service bool      `json:"service"`
-	// State is "waiting" (for network, or for another VPN to disconnect)
-	// or "running".
+	// State is "waiting" (for network or another VPN), "blocked" (failed
+	// the TUN startup check), or "running" (possibly with a ProxyError).
 	State       string `json:"state"`
 	Waiting     string `json:"waiting,omitempty"`
 	Mode        string `json:"mode"` // "tun" or "proxy"
@@ -35,6 +35,7 @@ type runStatus struct {
 	TUN         string `json:"tun,omitempty"`
 	Via         string `json:"via,omitempty"`
 	Note        string `json:"note,omitempty"`
+	ProxyError  string `json:"proxy_error,omitempty"`
 	Server      string `json:"server,omitempty"`
 	// Auto: the server is replaced when it stops working ("use --fastest").
 	Auto  bool   `json:"auto,omitempty"`

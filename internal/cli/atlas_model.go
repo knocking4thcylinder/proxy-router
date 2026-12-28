@@ -56,6 +56,7 @@ func atlasItem(e appRouteEdit, entries []config.Entry) atlasRule {
 type atlasState struct {
 	UpdateSeconds                                           int64 `json:",omitempty"`
 	Status, Icon, Note, Problem, Revision                   string
+	ProxyError                                              string `json:",omitempty"`
 	Default                                                 string
 	Connected, Foreground, Tun, Busy, Auto, Experimental, Login, Outdated bool
 	Current                                                 serverID
