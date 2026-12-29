@@ -2,6 +2,12 @@
 
 # proxy-router
 
+> **Rust port (work in progress):** [`rust/`](rust/) keeps the same
+> `config.yaml` / `routing.yaml` / `state.json` format, ports the
+> StatusNotifierItem tray and its anchored popover, and runs Xray as an
+> automatically provisioned sidecar. See [`rust/PORTING.md`](rust/PORTING.md) for the module map,
+> parity table and remaining work.
+
 A command-line proxy client in the spirit of Happ. It fetches subscriptions,
 lets you pick or auto-select a server, and routes traffic with rules from a
 YAML file. Xray-core is embedded, so it's a single binary with nothing else
@@ -34,6 +40,31 @@ go install github.com/knocking4thcylinder/proxy-router@latest
 # or
 go build -o proxy-router .
 ```
+
+### Nix (Rust port, Linux)
+
+On x86_64 or ARM64 Linux, launch the Rust tray directly from GitHub with
+`nix run github:knocking4thcylinder/proxy-router/rust-port`.
+
+From a local checkout of this branch:
+
+```sh
+nix run .                     # start the Rust tray with its GPUI popover
+nix run . -- --help           # Rust CLI
+nix run . -- tray --foreground
+nix build                     # CLI, GPUI panel and Xray in ./result/bin
+nix develop                   # Rust toolchain and native dependencies
+nix flake check               # build and test the Rust workspace
+```
+
+For fast local iteration, `nix run .#dev` uses the checkout's Cargo cache
+and incremental build directory. It requires the local Rust toolchain
+(or Cargo on PATH) and system libraries described in [rust/README.md](rust/README.md).
+It uses the port's usual Xray lookup and download logic. The standalone
+`nix run .` package includes Xray.
+
+The original Go builds are available as `.#proxy-router-go` and
+`.#proxy-router-go-panel`.
 
 ## Quick start
 

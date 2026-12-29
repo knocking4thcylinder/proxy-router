@@ -1,6 +1,13 @@
 /proxy-router
+/result
+/result-*
 *.exe
 
 # Local runtime captures
 *.log
 /log.txt
+
+# Rust port build artifacts and the machine-local toolchain
+/rust/target/
+/.tools/
+.tmp-*

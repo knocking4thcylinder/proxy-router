@@ -1,0 +1,12 @@
+[build]
+target-dir = "target"
+
+# SteamOS ships no system compiler: the `cc` on PATH is a conda cross
+# toolchain with its own sysroot, which cannot see /usr/lib. Pointing the
+# linker at the real system libraries fixes linking GPUI (libxkbcommon,
+# libxkbcommon-x11) without touching the desktop packages.
+[target.x86_64-unknown-linux-gnu]
+rustflags = [
+  "-C", "link-arg=-L/usr/lib",
+  "-C", "link-arg=-Wl,-rpath-link,/usr/lib",
+]
