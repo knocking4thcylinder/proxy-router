@@ -38,23 +38,6 @@ Release builds are published for all five targets when a `v*` tag is
 pushed; pushes to `master` (and a daily job) update the rolling
 [nightly prerelease](#nightly-builds).
 
-### Nix (Rust port, Linux)
-
-On x86_64 or ARM64 Linux, run the [experimental Rust port](rust/README.md)
-directly from GitHub. It includes the GPUI tray panel and runs Xray as a
-separate process. See the [porting notes](rust/PORTING.md) for feature coverage.
-
-```sh
-nix run github:knocking4thcylinder/proxy-router
-nix run github:knocking4thcylinder/proxy-router -- --help
-```
-
-From a local checkout, use `nix run .` to start the tray, `nix build` to
-build the package, and `nix flake check` to run the Rust tests. For incremental
-builds, enter `nix develop` and run `nix run .#dev` from the repository root.
-The development launcher uses the local Cargo cache and the Rust port's
-usual Xray lookup and download logic.
-
 ### Build from source
 
 **Linux** (bundles the [Atlas GPUI panel](linux/atlas/README.md); requires
