@@ -1,4 +1,6 @@
 /proxy-router
+/result
+/result-*
 *.exe
 
 # Local runtime captures

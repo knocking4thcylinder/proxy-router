@@ -38,6 +38,31 @@ Release builds are published for all five targets when a `v*` tag is
 pushed; pushes to `master` (and a daily job) update the rolling
 [nightly prerelease](#nightly-builds).
 
+### Nix (Linux)
+
+The flake builds the Go client with embedded Xray and the Rust Atlas panel
+on x86_64 and ARM64 Linux. With flakes enabled, launch the tray from GitHub:
+
+```sh
+nix run github:knocking4thcylinder/proxy-router
+```
+
+From a local checkout:
+
+```sh
+nix run .                     # start the tray
+nix run . -- --help           # pass arguments to the Go CLI
+nix run . -- tray --foreground
+nix build                     # ./result/bin/proxy-router
+nix profile install .         # keep the binary and shell completions installed
+nix flake check               # run the Rust and Go package tests
+nix develop                   # Go, Rust and native panel dependencies
+```
+
+The first build compiles Atlas. Later Go-only changes reuse the panel
+unless its shared artwork or other inputs change. To preview the panel
+with sample data, run `nix run .#atlas -- --demo`.
+
 ### Build from source
 
 **Linux** (bundles the [Atlas GPUI panel](linux/atlas/README.md); requires

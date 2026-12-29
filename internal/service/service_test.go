@@ -22,7 +22,8 @@ func TestStagingKeepsRunningBinaryAlive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst := filepath.Join(t.TempDir(), "service")
+	// Multicall coreutils selects the command by the executable name.
+	dst := filepath.Join(t.TempDir(), "cat")
 	if err := copyBinary(cat, dst); err != nil {
 		t.Fatal(err)
 	}

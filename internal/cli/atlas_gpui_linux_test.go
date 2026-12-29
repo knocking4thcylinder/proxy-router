@@ -271,7 +271,7 @@ func TestGPUIFastestDefault(t *testing.T) {
 	if err := setAtlasDefault(p.t.dir, "direct"); err != nil {
 		t.Fatal(err)
 	}
-	p.t.exe = "/bin/false"
+	p.t.exe = "false"
 	if _, err := p.atlasAction(atlasRequest{Action: "fastest"}); err == nil {
 		t.Fatal("expected scan failure")
 	}
@@ -287,7 +287,7 @@ func TestGPUIFastestDefault(t *testing.T) {
 	if err := state.Save(); err != nil {
 		t.Fatal(err)
 	}
-	p.t.exe = "/bin/true"
+	p.t.exe = "true"
 	if _, err := p.atlasAction(atlasRequest{Action: "fastest"}); err != nil {
 		t.Fatal(err)
 	}
