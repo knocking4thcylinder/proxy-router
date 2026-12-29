@@ -1,0 +1,18 @@
+[package]
+name = "proxy-router-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "proxy-router-gui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+libc.workspace = true
+proxy-router-core.workspace = true
+gpui = "0.2.2"
+x11rb = "0.13"
+include_dir = "0.7"
