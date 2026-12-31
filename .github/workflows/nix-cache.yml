@@ -1,0 +1,49 @@
+name: Nix Cache
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref == 'refs/heads/master' && 'nix-cache' || format('nix-cache-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+            system: x86_64-linux
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            system: aarch64-linux
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+
+      - uses: cachix/cachix-action@v16
+        with:
+          name: k4c
+          authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+
+      - name: Build and populate Cachix
+        run: |
+          nix build --print-build-logs --no-link \
+            .#packages.${{ matrix.system }}.atlas.passthru.cargoArtifacts \
+            .#packages.${{ matrix.system }}.proxy-router \
+            .#checks.${{ matrix.system }}.atlas-tests

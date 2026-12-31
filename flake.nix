@@ -1,5 +1,11 @@
 {
   description = "Go proxy-router with the embedded Linux Atlas panel";
+  nixConfig = {
+    extra-substituters = [ "https://k4c.cachix.org" ];
+    extra-trusted-public-keys = [
+      "k4c.cachix.org-1:I4wmxAhYUMniuOrKl/jQhjPl5i6xFRj5I+DVAWgHKlg="
+    ];
+  };
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
     crane.url = "github:ipetkov/crane";

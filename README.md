@@ -59,8 +59,22 @@ nix flake check               # run the Rust and Go package tests
 nix develop                   # Go, Rust and native panel dependencies
 ```
 
-The first build compiles Atlas. Later Go-only changes reuse the panel
-unless its shared artwork or other inputs change. To preview the panel
+Prebuilt Linux binaries for `master` are published to Cachix (`k4c`). Pass
+`--accept-flake-config` to `nix` commands, or add the cache to your NixOS
+configuration so rebuilds download prebuilt binaries instead of compiling Rust:
+
+```nix
+nix.settings = {
+  extra-substituters = [ "https://k4c.cachix.org" ];
+  extra-trusted-public-keys = [
+    "k4c.cachix.org-1:I4wmxAhYUMniuOrKl/jQhjPl5i6xFRj5I+DVAWgHKlg="
+  ];
+};
+```
+
+When building locally from source, Atlas Cargo dependencies are cached in a
+separate `crane` derivation keyed on `Cargo.toml`/`Cargo.lock`, so edits to
+`linux/atlas/src/` only recompile the Atlas crate itself. To preview the panel
 with sample data, run `nix run .#atlas -- --demo`.
 
 ### Build from source
