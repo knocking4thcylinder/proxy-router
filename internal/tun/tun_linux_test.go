@@ -44,11 +44,11 @@ func TestUpLinux(t *testing.T) {
 	want := []string{
 		"ip link set dev prtun0 up",
 		"ip -4 addr replace 198.18.0.1/32 dev prtun0",
-		"nft -f -",
 		"ip -j -4 route show exact 0.0.0.0/1",
 		"ip -j -4 route show exact 128.0.0.0/1",
 		"ip -j -6 route show exact ::/1",
 		"ip -j -6 route show exact 8000::/1",
+		"nft -f -",
 		"ip -4 route replace 0.0.0.0/1 dev prtun0 proto 112",
 		"ip -4 route replace 128.0.0.0/1 dev prtun0 proto 112",
 		"ip -6 route replace unreachable ::/1 proto 112",
@@ -63,8 +63,8 @@ func TestUpLinux(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("commands:\n%s", strings.Join(got, "\n"))
 	}
-	if !strings.Contains((*cmds)[2], "table inet proxy_router {") {
-		t.Fatalf("nft input: %s", (*cmds)[2])
+	if !strings.Contains((*cmds)[6], "table inet proxy_router {") {
+		t.Fatalf("nft input: %s", (*cmds)[6])
 	}
 }
 
@@ -84,12 +84,12 @@ func TestUpRefusesForeignRoutes(t *testing.T) {
 		}
 		return "", nil
 	})
-	err := Up(NewOptions("prtun0", false, false, nil))
+	err := Up(NewOptions("prtun0", false, true, nil))
 	if err == nil || !strings.Contains(err.Error(), "0.0.0.0/1 dev tun0") || strings.Contains(err.Error(), "prtun0") || strings.Contains(err.Error(), "::/1") {
 		t.Fatalf("err = %v", err)
 	}
 	for _, c := range *cmds {
-		if strings.Contains(c, "route replace") {
+		if strings.Contains(c, "route replace") || strings.HasPrefix(c, "nft ") {
 			t.Fatalf("touched routes: %s", c)
 		}
 	}
@@ -121,7 +121,7 @@ func TestUpWithoutIPv6(t *testing.T) {
 func TestUpKillSwitchNeedsNft(t *testing.T) {
 	fakeHost(t, false, true)
 	tool = func(name string) string { return "" }
-	fakeTools(t, nil)
+	fakeTools(t, func(string) (string, error) { return "[]", nil })
 	if err := Up(NewOptions("prtun0", false, true, nil)); err == nil || !strings.Contains(err.Error(), "nft") {
 		t.Fatalf("err = %v", err)
 	}

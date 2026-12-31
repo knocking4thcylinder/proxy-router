@@ -246,6 +246,10 @@ func (p *panel) snapshot() (atlasState, error) {
 			a.Addresses["SOCKS5"] = st.Socks
 		}
 		switch {
+		case st.ProxyError != "":
+			a.Note = "Proxy unavailable · TUN on"
+			a.Problem = st.ProxyError
+			a.ProxyError = st.ProxyError
 		case st.State == "waiting":
 			a.Icon = "waiting"
 			a.Status = "Waiting: " + st.Waiting
@@ -296,6 +300,8 @@ func (p *panel) atlasAction(q atlasRequest) (any, error) {
 			return nil, err
 		}
 		return e.cfg.RulesPath(), nil
+	case "checkTUN":
+		return nil, preflightTUNStart(context.Background(), "", "")
 	case "channel":
 		return panelUpdateChannel(p.dir)
 	case "ping":

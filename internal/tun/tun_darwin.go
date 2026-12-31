@@ -57,7 +57,12 @@ func Up(o Options) error {
 	if err := ValidName(o.Name); err != nil {
 		return err
 	}
-	// Kill switch first, so nothing leaks while the rest is set up.
+	// Check ownership before arming a firewall that outlives the service.
+	rs := routes(o.IPv6)
+	if err := checkRoutes(rs, o.Name); err != nil {
+		return err
+	}
+	// Arm the kill switch before installing any split routes.
 	if o.KillSwitch {
 		if err := installKillSwitch(o); err != nil {
 			return err
@@ -66,10 +71,6 @@ func Up(o Options) error {
 		warn("can't remove the kill switch: %v", err)
 	}
 	if err := syncScoped(o.Name); err != nil {
-		return err
-	}
-	rs := routes(o.IPv6)
-	if err := checkRoutes(rs, o.Name); err != nil {
 		return err
 	}
 	for _, r := range rs {
@@ -101,17 +102,31 @@ func Down(o Options, keepKillSwitch bool) {
 			_ = run("route", bsdDeleteArgs(r)...)
 		}
 	}
+	removeScoped()
+	if !keepKillSwitch {
+		if err := clearKillSwitch(); err != nil {
+			warn("can't remove the kill switch: %v", err)
+		}
+	}
+}
+
+// PrepareProbe lets the same interface-bound sockets work before TUN
+// activation. Only temporary scoped defaults added here are removed.
+func PrepareProbe() (func(), error) {
+	if err := syncScoped(""); err != nil {
+		removeScoped()
+		return nil, err
+	}
+	return removeScoped, nil
+}
+
+func removeScoped() {
 	mu.Lock()
 	for family, s := range added {
 		s.remove(family)
 		delete(added, family)
 	}
 	mu.Unlock()
-	if !keepKillSwitch {
-		if err := clearKillSwitch(); err != nil {
-			warn("can't remove the kill switch: %v", err)
-		}
-	}
 }
 
 // Cleanup removes everything Up leaves behind after the process is gone:

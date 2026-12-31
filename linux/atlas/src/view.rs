@@ -136,7 +136,7 @@ impl Atlas {
     }
     fn home(&self, cx: &mut Context<Self>) -> Div {
         let s = &self.state;
-        let on = s.icon == "on";
+        let on = s.icon == "on" || (s.icon == "alert" && (s.connected || s.foreground));
         let direct = s.default == "direct";
         let current = s.find(&s.current);
         let label = if s.default.is_empty() {
@@ -159,11 +159,7 @@ impl Atlas {
             .id("power")
             .control()
             .tab_stop(!disabled)
-            .aria_label(if s.icon == "on" {
-                "Disconnect"
-            } else {
-                "Connect"
-            })
+            .aria_label(if on { "Disconnect" } else { "Connect" })
             .aria_description(s.status.clone())
             .size(px(76.))
             .flex_shrink_0()

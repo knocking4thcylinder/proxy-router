@@ -282,3 +282,16 @@ func TestSyncScopedFailsLoudlyWhenNetstatFails(t *testing.T) {
 		t.Fatal("nothing may be recorded from a failed verification")
 	}
 }
+
+func TestPrepareProbeCleansUpTemporaryRoute(t *testing.T) {
+	cmds, done := stubScoped(t, en0Only("192.168.1.1"), func(string, string) ([]string, error) { return nil, nil })
+	defer done()
+	restore, err := PrepareProbe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore()
+	wantCmds(t, cmds,
+		"route -q -n add -inet default 192.168.1.1 -ifscope en0",
+		"route -q -n delete -inet default 192.168.1.1 -ifscope en0")
+}

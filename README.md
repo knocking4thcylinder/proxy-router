@@ -486,6 +486,24 @@ tun:
 (disconnect it first, or pass `--force`). proxy-router's own connections
 are bound to the physical interface so they never loop back into the TUN.
 
+### When the proxy is unavailable
+
+Before enabling TUN, proxy-router tries `ping.url` through the default
+proxy, server or pool. If the check fails, TUN stays off. A `direct` or
+`block` default skips the check. A routing rule that sends the test site
+direct cannot make a broken proxy pass.
+
+Run `proxy-router ping` to test servers, select one with
+`proxy-router use <server>`, then retry `proxy-router start --tun` or use
+the power button in Atlas. If only the test site is down, change
+`ping.url` in `config.yaml` to a reliable URL. A service blocked at boot
+waits for an explicit retry. Check `proxy-router status` for the reason.
+
+While TUN is on, proxy-router checks the same URL every 15 seconds and
+retries a failure after 3 seconds. Two consecutive failures trigger one
+desktop notification from the running tray. TUN and its configured kill
+switch stay on. The warning clears when a check succeeds.
+
 ### DNS
 
 On Linux, macOS and Windows, proxy-router intercepts port 53 on the TUN,

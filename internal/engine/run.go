@@ -418,6 +418,15 @@ func PingOutbound(ctx context.Context, inst *core.Instance, tag, url string, tim
 	return err
 }
 
+const tunProbeTag = "tun-health"
+
+// PingTUNDefault uses the dedicated default-route rule in Build. A balancer
+// is a routing target, not a handler that can be forced by outbound tag.
+func PingTUNDefault(ctx context.Context, inst *core.Instance, url string, timeout time.Duration) error {
+	ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: tunProbeTag})
+	return PingOutbound(ctx, inst, "", url, timeout)
+}
+
 func outboundTransport(inst *core.Instance, tag string) *http.Transport {
 	return &http.Transport{
 		DisableKeepAlives: true,

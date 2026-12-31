@@ -16,6 +16,7 @@ pub struct State {
     pub problem: String,
     pub default: String,
     pub busy: bool,
+    pub connected: bool,
     pub foreground: bool,
     pub tun: bool,
     pub current: Target,

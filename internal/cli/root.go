@@ -124,6 +124,7 @@ type env struct {
 	state       *config.State
 	apps        config.AppRoutes // loaded only when building a TUN configuration
 	blockedApps int
+	tunCheck    tunCheck
 }
 
 // configDir is --dir, or the default config directory. As root it has to

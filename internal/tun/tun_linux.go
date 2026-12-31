@@ -117,17 +117,18 @@ func Up(o Options) error {
 	if err := run("ip", "-4", "addr", "replace", linkAddr, "dev", o.Name); err != nil {
 		return err
 	}
-	// Kill switch first, so nothing leaks while the rest is set up.
+	// Check ownership before arming a firewall that outlives the service.
+	rs := routes(o.IPv6)
+	if err := checkRoutes(rs); err != nil {
+		return err
+	}
+	// Arm the kill switch before installing any split routes.
 	if o.KillSwitch {
 		if err := installKillSwitch(o); err != nil {
 			return err
 		}
 	} else if err := clearKillSwitch(); err != nil {
 		warn("can't remove the kill switch: %v", err)
-	}
-	rs := routes(o.IPv6)
-	if err := checkRoutes(rs); err != nil {
-		return err
 	}
 	for _, r := range rs {
 		if err := run("ip", addRouteArgs(r, o.Name)...); err != nil {

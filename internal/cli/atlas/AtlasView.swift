@@ -200,7 +200,7 @@ struct AtlasView: View {
     }
 
     func power(_ s: Snapshot) -> some View {
-        let on = s.Icon == "on"
+        let on = s.Icon == "on" || (s.Icon == "alert" && (s.Connected || s.Foreground))
         return Button { model.change("power") } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 23, style: .continuous)
