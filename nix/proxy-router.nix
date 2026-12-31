@@ -5,7 +5,7 @@
   installShellFiles,
   atlas ? null,
   swift ? null,
-  apple-sdk ? null,
+  apple-sdk_15 ? null,
 }:
 buildGoModule {
   pname = "proxy-router";
@@ -22,7 +22,7 @@ buildGoModule {
   vendorHash = "sha256-pHI/GdrgcsRaSJx4cWiyXXbvjZqgATTzOHm52tiTamA=";
 
   nativeBuildInputs = [ installShellFiles ] ++ lib.optionals stdenv.hostPlatform.isDarwin [ swift ];
-  buildInputs = lib.optionals stdenv.hostPlatform.isDarwin [ apple-sdk ];
+  buildInputs = lib.optionals stdenv.hostPlatform.isDarwin [ apple-sdk_15 ];
   env =
     {
       CGO_ENABLED = "1";
@@ -45,8 +45,9 @@ buildGoModule {
     else
       ''
         dir=internal/cli/atlas
-        # Use apple-sdk 14.4 explicitly; swift's default SDK (27.0) requires Xcode's SwiftUIMacros plugin.
-        sdk="${apple-sdk.sdkroot}"
+        # Use apple-sdk_15 explicitly; swift's default SDK (27.0) requires Xcode's SwiftUIMacros plugin,
+        # while apple-sdk 14.4 lacks SwiftUI's onGeometryChange.
+        sdk="${apple-sdk_15.sdkroot}"
         SDKROOT="$sdk" swiftc -swift-version 5 -parse-as-library -O -emit-library -static \
           -target arm64-apple-macosx13.0 -module-name Atlas \
           -sdk "$sdk" \
