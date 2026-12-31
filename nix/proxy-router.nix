@@ -45,17 +45,19 @@ buildGoModule {
     else
       ''
         dir=internal/cli/atlas
-        swiftc -swift-version 5 -parse-as-library -O -emit-library -static \
+        # Use apple-sdk 14.4 explicitly; swift's default SDK (27.0) requires Xcode's SwiftUIMacros plugin.
+        sdk="${apple-sdk.sdkroot}"
+        SDKROOT="$sdk" swiftc -swift-version 5 -parse-as-library -O -emit-library -static \
           -target arm64-apple-macosx13.0 -module-name Atlas \
-          -sdk "$SDKROOT" \
+          -sdk "$sdk" \
           -import-objc-header "$dir/Bridge.h" "$dir"/*.swift -o "$dir/libAtlas.a"
         go run ./internal/cli/atlas/stripmodhash "$dir/libAtlas.a"
         swiftlib="${swift}/lib/swift/macosx"
         if [ -d "$swiftlib" ]; then
           export CGO_LDFLAGS="-L$swiftlib ''${CGO_LDFLAGS:-}"
         fi
-        if [ -d "$SDKROOT/usr/lib/swift" ]; then
-          export CGO_LDFLAGS="-L$SDKROOT/usr/lib/swift ''${CGO_LDFLAGS:-}"
+        if [ -d "$sdk/usr/lib/swift" ]; then
+          export CGO_LDFLAGS="-L$sdk/usr/lib/swift ''${CGO_LDFLAGS:-}"
         fi
       '';
   preCheck = ''

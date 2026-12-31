@@ -22,7 +22,7 @@ struct Row: ButtonStyle {
     struct Surface: View {
         let control: ButtonStyleConfiguration
         let selected: Bool
-        @State<Bool> var hover = false
+        @State var hover = false
         var body: some View {
             control.label.padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
                 .contentShape(Rectangle())
@@ -39,8 +39,8 @@ struct AtlasView: View {
     let resize: (CGFloat) -> Void
     let dismiss: () -> Void
     @FocusState var searching: Bool
-    @State<Bool> var confirmUpdate = false
-    @State<String> var copied = ""
+    @State var confirmUpdate = false
+    @State var copied = ""
 
     var body: some View {
         VStack(spacing: 0) {
