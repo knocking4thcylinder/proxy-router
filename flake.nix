@@ -1,8 +1,15 @@
 {
   description = "Go proxy-router with the embedded Linux Atlas panel";
-  inputs.nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+  inputs = {
+    nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+    crane.url = "github:ipetkov/crane";
+  };
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      crane,
+    }:
     let
       systems = nixpkgs.lib.genAttrs [
         "x86_64-linux"
@@ -14,9 +21,10 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          craneLib = crane.mkLib pkgs;
         in
         {
-          atlas = pkgs.callPackage ./nix/atlas.nix { };
+          atlas = pkgs.callPackage ./nix/atlas.nix { inherit craneLib; };
           proxy-router = pkgs.callPackage ./nix/proxy-router.nix { inherit (self.packages.${system}) atlas; };
           default = self.packages.${system}.proxy-router;
         }
@@ -43,6 +51,7 @@
 
       checks = systems (system: {
         inherit (self.packages.${system}) proxy-router;
+        atlas-tests = self.packages.${system}.atlas.passthru.tests;
       });
       devShells = systems (
         system:
