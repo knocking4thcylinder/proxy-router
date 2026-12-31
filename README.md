@@ -38,10 +38,11 @@ Release builds are published for all five targets when a `v*` tag is
 pushed; pushes to `master` (and a daily job) update the rolling
 [nightly prerelease](#nightly-builds).
 
-### Nix (Linux)
+### Nix (Linux & macOS)
 
-The flake builds the Go client with embedded Xray and the Rust Atlas panel
-on x86_64 and ARM64 Linux. With flakes enabled, launch the tray from GitHub:
+The flake builds the Go client with embedded Xray and the native Atlas panel
+(GPUI on x86_64/ARM64 Linux, SwiftUI on Apple Silicon macOS). With flakes
+enabled, launch the tray from GitHub:
 
 ```sh
 nix run github:knocking4thcylinder/proxy-router
@@ -59,7 +60,7 @@ nix flake check               # run the Rust and Go package tests
 nix develop                   # Go, Rust and native panel dependencies
 ```
 
-Prebuilt Linux binaries for `master` are published to Cachix (`k4c`). Pass
+Prebuilt Linux and macOS binaries for `master` are published to Cachix (`k4c`). Pass
 `--accept-flake-config` to `nix` commands, or add the cache to your NixOS
 configuration so rebuilds download prebuilt binaries instead of compiling Rust:
 
