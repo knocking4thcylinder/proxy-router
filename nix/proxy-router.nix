@@ -5,7 +5,7 @@
   installShellFiles,
   atlas ? null,
   swift ? null,
-  apple-sdk_15 ? null,
+  apple-sdk ? null,
 }:
 buildGoModule {
   pname = "proxy-router";
@@ -22,7 +22,7 @@ buildGoModule {
   vendorHash = "sha256-pHI/GdrgcsRaSJx4cWiyXXbvjZqgATTzOHm52tiTamA=";
 
   nativeBuildInputs = [ installShellFiles ] ++ lib.optionals stdenv.hostPlatform.isDarwin [ swift ];
-  buildInputs = lib.optionals stdenv.hostPlatform.isDarwin [ apple-sdk_15 ];
+  buildInputs = lib.optionals stdenv.hostPlatform.isDarwin [ apple-sdk ];
   env =
     {
       CGO_ENABLED = "1";

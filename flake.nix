@@ -35,7 +35,7 @@
               { atlas = linuxAtlas; }
             else
               {
-                inherit (pkgs) swift apple-sdk_15;
+                inherit (pkgs) swift apple-sdk;
               }
           );
         in
@@ -108,7 +108,7 @@
                   go
                   gopls
                   swift
-                  apple-sdk_15
+                  apple-sdk
                 ];
               }
           );
