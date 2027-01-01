@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - master
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - .github/workflows/nix-cache.yml
   workflow_dispatch:
 
 permissions:
@@ -24,9 +30,22 @@ jobs:
           - name: linux-amd64
             os: ubuntu-24.04
             system: x86_64-linux
+            targets: >-
+              .#packages.x86_64-linux.atlas.passthru.cargoArtifacts
+              .#packages.x86_64-linux.proxy-router
+              .#checks.x86_64-linux.atlas-tests
           - name: linux-arm64
             os: ubuntu-24.04-arm
             system: aarch64-linux
+            targets: >-
+              .#packages.aarch64-linux.atlas.passthru.cargoArtifacts
+              .#packages.aarch64-linux.proxy-router
+              .#checks.aarch64-linux.atlas-tests
+          - name: macos-arm64
+            os: macos-15
+            system: aarch64-darwin
+            targets: >-
+              .#packages.aarch64-darwin.proxy-router
 
     steps:
       - uses: actions/checkout@v7
@@ -40,10 +59,8 @@ jobs:
         with:
           name: k4c
           authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+          skipPush: ${{ github.ref != 'refs/heads/master' }}
 
       - name: Build and populate Cachix
         run: |
-          nix build --print-build-logs --no-link \
-            .#packages.${{ matrix.system }}.atlas.passthru.cargoArtifacts \
-            .#packages.${{ matrix.system }}.proxy-router \
-            .#checks.${{ matrix.system }}.atlas-tests
+          nix build --print-build-logs --no-link ${{ matrix.targets }}

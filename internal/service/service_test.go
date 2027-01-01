@@ -94,6 +94,9 @@ func TestDefinitionLints(t *testing.T) {
 			if err := os.WriteFile(path, def, 0o644); err != nil {
 				t.Fatal(err)
 			}
+			if _, err := exec.LookPath("plutil"); err != nil {
+				t.Skip("no plutil")
+			}
 			cmd = exec.Command("plutil", "-lint", path)
 		} else {
 			path := filepath.Join(dir, Unit)
